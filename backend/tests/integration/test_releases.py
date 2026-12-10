@@ -244,7 +244,7 @@ async def test_publishing_is_refused_while_a_newer_run_has_not_finished(studio: 
     assert await live_number(studio) == 1
 
 
-async def test_a_run_that_crashes_is_marked_failed_instead_of_staying_running(
+async def test_a_crashed_run_is_marked_failed_and_a_job_retry_resumes_it(
     studio: Studio, tmp_path: Path
 ) -> None:
     number = await studio.submit(" Be brief.")
@@ -261,6 +261,13 @@ async def test_a_run_that_crashes_is_marked_failed_instead_of_staying_running(
     assert run.error is not None and "UnknownDataset" in run.error
     approve = await studio.act(number, "approve")
     assert approve.json()["detail"]["code"] == "eval_run_crashed"
+    await run_evaluation(
+        eval_env(pricing_model(), studio.content, studio.blobs), studio.org.org_id, run_id
+    )
+    async with get_sessionmaker()() as session:
+        retried = await session.get_one(EvalRun, run_id)
+    assert (retried.status, retried.error) == ("passed", None)
+    assert (await studio.act(number, "approve")).status_code == 200
 
 
 async def seed(org: SeededOrg, instructions: str) -> Agent:
@@ -289,14 +296,26 @@ async def test_seeding_a_changed_config_updates_the_draft_and_never_publishes(
     assert rows == 1
 
 
-async def test_seeding_unchanged_content_keeps_the_admins_draft(studio: Studio) -> None:
+async def test_seeding_never_replaces_unsubmitted_draft_work(studio: Studio) -> None:
+    await seed(studio.org, "Changed by content.")
     agent = await studio.agent()
     config = {**agent["draft_config"], "instructions": "Edited by an Admin."}
     body = {"draft_revision": agent["draft_revision"], "config": config}
-    assert (
-        await studio.http.put(f"{studio.base}/draft", json=body, headers=studio.admin)
-    ).is_success
-    await seed(studio.org, sdr_config().instructions)
+    saved = await studio.http.put(f"{studio.base}/draft", json=body, headers=studio.admin)
+    assert saved.status_code == 200
+    for instructions in ("Changed by content.", "Changed again.", sdr_config().instructions):
+        await seed(studio.org, instructions)
     after = await studio.agent()
     assert after["draft_config"]["instructions"] == "Edited by an Admin."
     assert after["draft_revision"] == agent["draft_revision"] + 1
+
+
+async def test_seeding_starts_even_when_the_stored_draft_no_longer_validates(
+    fluxgate: SeededOrg,
+) -> None:
+    async with get_sessionmaker()() as session:
+        agent = await session.get_one(Agent, fluxgate.agent_id)
+        agent.draft_config = {"renamed_field": True}
+        await session.commit()
+    seeded = await seed(fluxgate, "Changed by content.")
+    assert seeded.draft_config == {"renamed_field": True}

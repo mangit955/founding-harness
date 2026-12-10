@@ -107,13 +107,13 @@ uv run founding eval fluxgate sdr --version 3 --repeat 3
 uv run founding release fluxgate sdr --reason "new pricing copy"   # submit the Draft, evaluate, approve, publish
 ```
 
-`founding seed` never publishes over a live Version: it updates the Draft from `content/agents/fluxgate-sdr.yaml`, and `founding release` ships it. It only touches the Draft when the YAML matches neither an existing Version nor the current Draft, and it bumps the Draft revision, so an open editor gets a conflict instead of silently saving over it. A changed YAML does replace an unsubmitted Draft.
+`founding seed` never publishes over a live Version: it updates the Draft from `content/agents/fluxgate-sdr.yaml`, and `founding release` ships it. It replaces the Draft only when the YAML is new (no Version has it) and the Draft holds no unsubmitted work (the Draft equals some Version). It bumps the Draft revision when it does, so an open editor gets a conflict instead of saving over it.
 
 Release rules worth knowing:
 
 - Publishing checks the Version's latest Evaluation Run at the moment of publishing, so a rerun that is still queued or running blocks it.
 - Rollback checks only that the Version was published before, not its latest Evaluation Run. It is the fast way back.
-- An Evaluation Run whose job crashes (an unknown dataset, a database error) is marked failed with the error, and approval answers `eval_run_crashed` until a new run passes. A case that errors inside a run is stored as a failed case; start a new run to retry it.
+- An Evaluation Run whose job crashes (an unknown dataset, a database error) is marked failed with the error, and approval answers `eval_run_crashed`. The job retries up to 3 times; a retry reopens the same run and keeps the cases it already stored. After the last attempt, start a new run. A case that errors inside a run is stored as a failed case; start a new run to retry it.
 
 The [`evals`](.github/workflows/evals.yml) workflow runs the dataset on GitHub Actions on demand (Actions → evals → Run workflow) and on `v*` tags. It needs the repository secret `OPENROUTER_API_KEY`; the Langfuse secrets are optional. The per-case report is uploaded as an artifact.
 

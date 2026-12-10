@@ -325,8 +325,11 @@ async def _start(env: EvalEnvironment, org_id: UUID, run_id: UUID) -> tuple[Eval
             raise LookupError(f"Evaluation Run {run_id} not found")
         version = await session.get_one(AgentVersion, run.version_id)
         if run.status == "queued":
-            run.status = "running"
             run.started_at = datetime.now(UTC)
+        if run.status == "queued" or run.error is not None:
+            run.status = "running"
+            run.error = None
+            run.finished_at = None
         await session.commit()
         return run, version
 
@@ -362,7 +365,9 @@ async def _finish(env: EvalEnvironment, run_id: UUID, dataset: EvalDataset) -> E
 
 
 async def _settle_version(session: AsyncSession, run: EvalRun) -> None:
-    version = await session.get_one(AgentVersion, run.version_id, with_for_update=True)
+    version = await session.get_one(
+        AgentVersion, run.version_id, with_for_update={"key_share": True}
+    )
     newest = await latest_run(session, version)
     if newest is None or newest.id != run.id:
         return

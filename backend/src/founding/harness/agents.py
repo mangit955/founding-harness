@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
+from pydantic import ValidationError
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -109,15 +110,23 @@ async def freeze_version(
     return version
 
 
+def _draft_hash(agent: Agent) -> str | None:
+    try:
+        return config_hash(AgentConfig.model_validate(agent.draft_config))
+    except ValidationError:
+        return None
+
+
 async def _seed_draft(session: AsyncSession, agent: Agent, config: AgentConfig) -> None:
     await session.refresh(agent, with_for_update=True)
-    seeded = config_hash(config)
-    frozen = await session.scalar(
-        select(AgentVersion.id).where(
-            AgentVersion.agent_id == agent.id, AgentVersion.config_hash == seeded
+    frozen = set(
+        await session.scalars(
+            select(AgentVersion.config_hash).where(
+                AgentVersion.org_id == agent.org_id, AgentVersion.agent_id == agent.id
+            )
         )
     )
-    if frozen is not None or config_hash(AgentConfig.model_validate(agent.draft_config)) == seeded:
+    if config_hash(config) in frozen or _draft_hash(agent) not in frozen:
         return
     agent.draft_config = config.model_dump(mode="json")
     agent.draft_revision += 1

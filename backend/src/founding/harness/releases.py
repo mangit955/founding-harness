@@ -51,7 +51,7 @@ async def _lock_agent(session: AsyncSession, agent: Agent) -> Agent:
 
 async def _lock_version(session: AsyncSession, version: AgentVersion) -> AgentVersion:
     return await session.get_one(
-        AgentVersion, version.id, with_for_update=True, populate_existing=True
+        AgentVersion, version.id, with_for_update={"key_share": True}, populate_existing=True
     )
 
 
