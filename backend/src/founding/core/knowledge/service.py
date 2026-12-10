@@ -124,7 +124,7 @@ async def search(
     if not source_slugs:
         return []
     query_vector = await embedder.embed_query(query)
-    await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
+    await _keep_scanning_until_limit_rows_pass_the_org_filter(session)
     distance = Chunk.embedding.cosine_distance(query_vector)
     rows = await session.execute(
         select(Chunk, Document.title, distance.label("distance"))
@@ -163,3 +163,7 @@ async def describe_refs(session: AsyncSession, org_id: UUID, refs: list[str]) ->
     )
     found = {ref: CitedSource(ref, title, heading) for ref, title, heading in rows}
     return [found[ref] for ref in refs if ref in found]
+
+
+async def _keep_scanning_until_limit_rows_pass_the_org_filter(session: AsyncSession) -> None:
+    await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))

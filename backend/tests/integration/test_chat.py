@@ -459,6 +459,33 @@ async def test_history_leaves_out_turns_that_are_still_running(
     assert seen == [["Next question"]]
 
 
+async def test_turns_inserted_in_one_transaction_are_ordered_by_insert_time(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    async with chat_client(ScriptedModel(direct_answer)) as http:
+        _, conversation_id = await start_chat(http, fluxgate)
+
+    created: list[datetime] = []
+    async with get_sessionmaker()() as session:
+        conversation = await session.get_one(Conversation, UUID(conversation_id))
+        for client_message_id in ("first", "second"):
+            turn = Turn(
+                org_id=conversation.org_id,
+                conversation_id=conversation.id,
+                version_id=conversation.version_id,
+                client_message_id=client_message_id,
+                status="running",
+                model="fake",
+            )
+            session.add(turn)
+            await session.flush()
+            await session.refresh(turn)
+            created.append(turn.created_at)
+        await session.rollback()
+
+    assert created[0] < created[1]
+
+
 async def test_reusing_a_message_id_for_different_text_is_rejected(
     chat_client: ChatClientFactory, fluxgate: SeededOrg
 ) -> None:
