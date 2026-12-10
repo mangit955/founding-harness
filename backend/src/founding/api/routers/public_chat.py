@@ -77,7 +77,7 @@ async def create_visitor_token(
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "agent not found")
     agent, _version = found
-    token, _visitor_id = issue_visitor_token(agent.org_id, agent.id)
+    token = issue_visitor_token(agent.org_id, agent.id)
     return VisitorTokenOut(token=token, agent_name=agent.name)
 
 

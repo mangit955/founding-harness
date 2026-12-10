@@ -20,20 +20,21 @@ def redact(text: str) -> str:
     return _PHONE.sub("[phone]", _EMAIL.sub("[email]", text))
 
 
-def _redact_values(value: Any) -> Any:
+def redact_values(value: Any) -> Any:
+    """Redact every string inside a value, including inside dicts and lists."""
     if isinstance(value, str):
         return redact(value)
     if isinstance(value, dict):
-        return {k: _redact_values(v) for k, v in value.items()}
+        return {k: redact_values(v) for k, v in value.items()}
     if isinstance(value, list | tuple):
-        return [_redact_values(v) for v in value]
+        return [redact_values(v) for v in value]
     return value
 
 
 def _redact_processor(
     _logger: Any, _method: str, event_dict: MutableMapping[str, Any]
 ) -> MutableMapping[str, Any]:
-    return {k: _redact_values(v) for k, v in event_dict.items()}
+    return {k: redact_values(v) for k, v in event_dict.items()}
 
 
 def configure_logging(level: str = "INFO") -> None:

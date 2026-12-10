@@ -42,10 +42,10 @@ class InvalidToken(Exception):
 _VISITOR_AUDIENCE = "founding:visitor"
 
 
-def issue_visitor_token(org_id: UUID, agent_id: UUID) -> tuple[str, str]:
+def issue_visitor_token(org_id: UUID, agent_id: UUID) -> str:
     """Sign a short-lived token that lets one anonymous Visitor chat with one Agent.
 
-    Returns (token, visitor_id). The visitor id is random; it ties Conversations to this Visitor.
+    Its subject is a new random visitor id, which ties Conversations to this Visitor.
     """
     settings = get_settings()
     visitor_id = str(uuid4())
@@ -58,8 +58,7 @@ def issue_visitor_token(org_id: UUID, agent_id: UUID) -> tuple[str, str]:
         "iat": now,
         "exp": now + timedelta(minutes=settings.visitor_token_ttl_minutes),
     }
-    token = jwt.encode(claims, settings.visitor_token_secret.get_secret_value(), "HS256")
-    return token, visitor_id
+    return jwt.encode(claims, settings.visitor_token_secret.get_secret_value(), "HS256")
 
 
 def verify_visitor_token(token: str) -> Principal:

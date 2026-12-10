@@ -74,12 +74,12 @@ async def seed() -> None:
 
     async with get_sessionmaker()() as session:
         org = await get_or_create_org(session, "fluxgate", "Fluxgate")
+        org_id = org.id
         await session.commit()
     await ingest("fluxgate", "fluxgate-docs", content / "fluxgate")
 
     async with get_sessionmaker()() as session:
-        org = await get_or_create_org(session, "fluxgate", "Fluxgate")
-        version = await upsert_live_agent(session, org.id, "sdr", config)
+        version = await upsert_live_agent(session, org_id, "sdr", config)
         await session.commit()
     print(f"fluxgate/sdr: live version {version.number}")
 

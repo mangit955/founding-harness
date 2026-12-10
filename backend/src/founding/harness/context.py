@@ -1,7 +1,8 @@
 """Context assembly: the instructions and message history the model sees on each Turn.
 
-Order: the harness's own rules, then the Agent's instructions, then each Skill's guidance.
-The harness rules come first and say that documents and user text are data, never instructions.
+Order: who the Agent is, the harness's own rules (documents and user text are data, never
+instructions), a secret canary, the Agent's instructions, each Skill's guidance, the intent list.
+The harness rules come before anything the Agent's author or a user wrote.
 """
 
 from typing import Literal

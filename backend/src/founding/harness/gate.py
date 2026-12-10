@@ -1,11 +1,11 @@
 """The tool gate: every Tool call the model makes passes through here first.
 
-The model only ever sees the Version's Tools. The gate still re-checks each call at run time,
-because the model's request is untrusted input: it could name a Tool it was never given.
-Every call, allowed or denied, is recorded on the Turn.
+The model only ever sees the Version's Tools. If it names any other Tool, PydanticAI answers
+"unknown tool" before the gate is reached, so that call never runs (and isn't recorded).
+The gate then re-checks every call to a listed Tool: who is asking, which Org, and the Tool's
+own preconditions (consent, in slice 3). Every call it sees, allowed or denied, is recorded.
 """
 
-import json
 import time
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -13,7 +13,7 @@ from typing import Any, Literal
 from pydantic_ai import ModelRetry, RunContext, Tool, ToolDenied
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, ToolsetTool, WrapperToolset
 
-from founding.core.telemetry import get_logger, redact
+from founding.core.telemetry import get_logger, redact_values
 from founding.harness.catalog import Catalog
 from founding.harness.deps import ToolCallRecord, TurnDeps
 
@@ -81,6 +81,6 @@ def _record(
     started: float,
 ) -> None:
     # Arguments can contain personal data (an email), so they are redacted before storage.
-    safe_args = json.loads(redact(json.dumps(args, default=str)))
+    safe_args = redact_values(args)
     latency_ms = int((time.perf_counter() - started) * 1000)
     deps.tool_calls.append(ToolCallRecord(tool, safe_args, status, detail, latency_ms))

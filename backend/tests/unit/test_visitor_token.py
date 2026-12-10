@@ -6,16 +6,12 @@ import pytest
 from founding.core.identity import InvalidToken, issue_visitor_token, verify_visitor_token
 
 
-def test_round_trip_keeps_org_agent_and_visitor() -> None:
+def test_round_trip_keeps_org_and_agent_and_gives_each_visitor_an_id() -> None:
     org_id, agent_id = uuid4(), uuid4()
-    token, visitor_id = issue_visitor_token(org_id, agent_id)
-    principal = verify_visitor_token(token)
-    assert (principal.kind, principal.org_id, principal.agent_id, principal.subject) == (
-        "visitor",
-        org_id,
-        agent_id,
-        visitor_id,
-    )
+    first = verify_visitor_token(issue_visitor_token(org_id, agent_id))
+    second = verify_visitor_token(issue_visitor_token(org_id, agent_id))
+    assert (first.kind, first.org_id, first.agent_id) == ("visitor", org_id, agent_id)
+    assert first.subject and first.subject != second.subject
 
 
 def test_a_token_signed_with_another_key_is_rejected() -> None:
