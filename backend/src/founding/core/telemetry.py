@@ -47,3 +47,8 @@ def configure_logging(level: str = "INFO") -> None:
         ],
         wrapper_class=structlog.make_filtering_bound_logger(logging.getLevelName(level)),
     )
+
+
+def get_logger(name: str) -> Any:
+    """A structlog logger. Call it with an event name and key-value fields."""
+    return structlog.get_logger(name)

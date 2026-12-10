@@ -6,8 +6,13 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.166.0",
+    "fastembed>=0.9.1",
+    "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.10",
+    "pydantic-ai-slim[openrouter]>=2.80.0",
     "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
+    "pyyaml>=6.0.4",
     "sqlalchemy[asyncio]>=2.1.10",
     "structlog>=26.1.0",
     "uvicorn[standard]>=0.56.0",
@@ -28,6 +33,7 @@ dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261206",
 ]
 
 [project.scripts]
