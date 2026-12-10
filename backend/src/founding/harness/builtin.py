@@ -1,5 +1,8 @@
 """Catalog entries every app gets: the search_knowledge Tool, grounded_answering Skill, models."""
 
+import html
+import re
+
 from pydantic_ai import RunContext
 
 from founding.core.telemetry import get_logger
@@ -7,6 +10,9 @@ from founding.harness.catalog import Catalog, ModelSpec, SkillSpec, ToolSpec
 from founding.harness.deps import TurnDeps
 
 log = get_logger(__name__)
+
+# Matches "<document" and "</document" in any letter case.
+_DOCUMENT_TAG = re.compile(r"<(/?)document", re.IGNORECASE)
 
 # Picked by the slice 1 comparison (docs/model-comparison.md). The first one is the default.
 MODELS = [
@@ -39,12 +45,11 @@ async def search_knowledge(ctx: RunContext[TurnDeps], query: str) -> str:
     blocks = []
     for chunk in chunks:
         ctx.deps.retrieved[chunk.ref] = chunk
-        # Documents are untrusted data: stop them from closing the tag and "escaping" it.
-        body = chunk.text.replace("</document", "&lt;/document")
-        blocks.append(
-            f'<document id="{chunk.ref}" title="{chunk.document_title} - {chunk.heading}">\n'
-            f"{body}\n</document>"
-        )
+        # Documents are untrusted data. Escape them so their text can't close the
+        # <document> tag early and pose as instructions outside it.
+        title = html.escape(f"{chunk.document_title} - {chunk.heading}", quote=True)
+        body = _DOCUMENT_TAG.sub("&lt;\\1document", chunk.text)
+        blocks.append(f'<document id="{chunk.ref}" title="{title}">\n{body}\n</document>')
     return "\n\n".join(blocks)
 
 
