@@ -11,8 +11,8 @@ from founding.harness.deps import TurnDeps
 
 log = get_logger(__name__)
 
-# Matches "<document" and "</document" in any letter case.
-_DOCUMENT_TAG = re.compile(r"<(/?)document", re.IGNORECASE)
+# Matches "<document", "</document" and "< / document" in any letter case.
+_DOCUMENT_TAG = re.compile(r"<\s*(/?)\s*document", re.IGNORECASE)
 
 # Picked by the slice 1 comparison (docs/model-comparison.md). The first one is the default.
 MODELS = [
@@ -49,7 +49,8 @@ async def search_knowledge(ctx: RunContext[TurnDeps], query: str) -> str:
         # <document> tag early and pose as instructions outside it.
         title = html.escape(f"{chunk.document_title} - {chunk.heading}", quote=True)
         body = _DOCUMENT_TAG.sub("&lt;\\1document", chunk.text)
-        blocks.append(f'<document id="{chunk.ref}" title="{title}">\n{body}\n</document>')
+        ref = html.escape(chunk.ref, quote=True)
+        blocks.append(f'<document id="{ref}" title="{title}">\n{body}\n</document>')
     return "\n\n".join(blocks)
 
 
