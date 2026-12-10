@@ -4,9 +4,8 @@ import { parseSync } from "rolldown/utils";
 
 const TOOL_DIRECTIVE = /^\s*@ts-expect-error\s*$|^\/\s*<reference\s[^>]*\/>\s*$/;
 const SCRIPT_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
-const MARKUP_COMMENT = /<!--/;
 
-export function scriptComments(path, source) {
+function scriptComments(path, source) {
   const lang = path.endsWith(".tsx") ? "tsx" : path.endsWith(".ts") ? "ts" : "jsx";
   const { comments, errors } = parseSync(path, source, { lang });
   if (errors.length > 0) {
@@ -17,7 +16,7 @@ export function scriptComments(path, source) {
     .map((comment) => source.slice(0, comment.start).split("\n").length);
 }
 
-export function cssComments(source) {
+function cssComments(source) {
   const lines = [];
   let line = 1;
   let quote = null;
@@ -36,13 +35,13 @@ export function cssComments(source) {
   return lines;
 }
 
-export function commentsIn(path, source) {
+function commentsIn(path, source) {
   if (SCRIPT_FILE.test(path)) return scriptComments(path, source);
   if (path.endsWith(".css")) return cssComments(source);
   if (path.endsWith(".html")) {
     return source
       .split("\n")
-      .flatMap((text, index) => (MARKUP_COMMENT.test(text) ? [index + 1] : []));
+      .flatMap((text, index) => (text.includes("<!--") ? [index + 1] : []));
   }
   return [];
 }

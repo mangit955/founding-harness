@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from uuid import UUID
 
 from sqlalchemy import (
@@ -29,7 +29,7 @@ from founding.harness.reply import AgentReply, Grounding
 Channel = Literal["live", "playground", "eval"]
 TurnStatus = Literal["running", "completed", "failed", "interrupted"]
 FinishedTurnStatus = Literal["completed", "failed"]
-FINISHED_TURN_STATUSES: tuple[FinishedTurnStatus, ...] = ("completed", "failed")
+FINISHED_TURN_STATUSES: tuple[FinishedTurnStatus, ...] = get_args(FinishedTurnStatus)
 
 
 class Conversation(IdMixin, TimestampMixin, Base):
@@ -95,9 +95,7 @@ class ToolCall(IdMixin, TimestampMixin, Base):
     latency_ms: Mapped[int] = mapped_column(Integer)
 
 
-def finished_status(turn: Turn | None) -> FinishedTurnStatus | None:
-    if turn is None:
-        return None
+def finished_status(turn: Turn) -> FinishedTurnStatus | None:
     match turn.status:
         case "completed" | "failed":
             return turn.status

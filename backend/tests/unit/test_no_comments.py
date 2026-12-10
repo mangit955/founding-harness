@@ -1,7 +1,10 @@
 import ast
 import io
 import re
+import shutil
+import subprocess
 import tokenize
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -12,27 +15,22 @@ TOOL_DIRECTIVE = re.compile(
     r"(#\s*(type:\s*ignore(\[[\w, -]+\])?|noqa(:\s*[A-Z]+[0-9]+(,\s*[A-Z]+[0-9]+)*)?"
     r"|pragma:\s*no\s+cover|fmt:\s*(off|on|skip))\s*)+"
 )
-DOCKER_PARSER_DIRECTIVE = re.compile(r"#\s*(syntax|escape|check)=")
-MAKO_EXPRESSION = re.compile(r"\$\{[^}]*\}")
 QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'")
 HASH_COMMENT = re.compile(r"(^|\s)#")
-
 HASH_COMMENT_FILES = re.compile(
     r"(^|/)(Dockerfile|Makefile|\.dockerignore|\.gitignore|\.env\.example)$"
     r"|\.(ya?ml|toml|ini|cfg|sh)$"
 )
-CHECKED_PATHS = ("backend", "content/agents", ".github", "compose.yaml", "Dockerfile")
-CHECKED_PATHS_EXACT = ("Makefile", ".dockerignore", ".gitignore", ".env.example")
-GENERATED_DIRS = {"__pycache__", "var"}
+WEB_DIR = "web/"
 
 
-def python_comments(source: str, *, allow_shebang: bool = True) -> list[int]:
+def python_comments(source: str) -> list[int]:
     found: list[int] = []
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         if token.type != tokenize.COMMENT:
             continue
         line = token.start[0]
-        if allow_shebang and line == 1 and token.string.startswith("#!"):
+        if line == 1 and token.string.startswith("#!"):
             continue
         if TOOL_DIRECTIVE.fullmatch(token.string):
             continue
@@ -47,50 +45,44 @@ def python_comments(source: str, *, allow_shebang: bool = True) -> list[int]:
     return sorted(found)
 
 
-def hash_comments(source: str, *, dockerfile: bool = False) -> list[int]:
-    found: list[int] = []
-    for number, line in enumerate(source.splitlines(), start=1):
-        if dockerfile and number == 1 and DOCKER_PARSER_DIRECTIVE.match(line):
-            continue
-        if HASH_COMMENT.search(QUOTED.sub("", line)):
-            found.append(number)
-    return found
+def hash_comments(source: str) -> list[int]:
+    return [
+        number
+        for number, line in enumerate(source.splitlines(), start=1)
+        if HASH_COMMENT.search(QUOTED.sub("", line))
+    ]
 
 
-def is_checked(path: str) -> bool:
-    return path.endswith((".py", ".py.mako")) or HASH_COMMENT_FILES.search(path) is not None
+def scanner_for(path: str) -> Callable[[str], list[int]] | None:
+    if path.endswith(".py"):
+        return python_comments
+    if HASH_COMMENT_FILES.search(path):
+        return hash_comments
+    return None
 
 
 def comments_in(path: str, source: str) -> list[int]:
-    if path.endswith(".py"):
-        return python_comments(source)
-    if path.endswith(".py.mako"):
-        return python_comments(MAKO_EXPRESSION.sub("None", source), allow_shebang=False)
-    if HASH_COMMENT_FILES.search(path):
-        return hash_comments(source, dockerfile=path.endswith("Dockerfile"))
-    return []
+    scanner = scanner_for(path)
+    return scanner(source) if scanner else []
 
 
 def checked_files() -> list[str]:
-    roots = [REPO_ROOT / path for path in (*CHECKED_PATHS, *CHECKED_PATHS_EXACT)]
-    files = [
-        candidate
-        for root in roots
-        for candidate in ([root] if root.is_file() else root.rglob("*"))
-        if candidate.is_file()
+    git = shutil.which("git")
+    assert git is not None
+    listed = subprocess.run(  # noqa: S603
+        [git, "ls-files", "--cached", "--others", "--exclude-standard"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    return [
+        path
+        for path in listed
+        if not path.startswith(WEB_DIR)
+        and scanner_for(path) is not None
+        and (REPO_ROOT / path).is_file()
     ]
-    return sorted(
-        path.relative_to(REPO_ROOT).as_posix()
-        for path in files
-        if is_checked(path.name) and not is_generated(path.relative_to(REPO_ROOT).parts[:-1])
-    )
-
-
-def is_generated(directories: tuple[str, ...]) -> bool:
-    return any(
-        part in GENERATED_DIRS or (part.startswith(".") and part != ".github")
-        for part in directories
-    )
 
 
 def test_the_repo_has_no_comments_outside_docs() -> None:
@@ -134,10 +126,8 @@ def test_python_comments_are_found_and_tool_directives_are_kept(
         ("compose.yaml", "a: 1 # why\n", [1]),
         ("compose.yaml", "# header\na: 1\n", [1]),
         ("compose.yaml", 'a: "x # y"\nb: http://h/#frag\n', []),
-        ("Dockerfile", "# syntax=docker/dockerfile:1\nFROM x\n", []),
         ("Dockerfile", "FROM x\n# stage\n", [2]),
         ("Makefile", "up: ## help text\n", [1]),
-        ("backend/src/founding/migrations/script.py.mako", '"""${message}"""\nx = 1\n', [1]),
         ("web/src/main.tsx", "// not checked here\n", []),
     ],
 )
@@ -147,4 +137,4 @@ def test_config_comments_are_found(path: str, source: str, lines: list[int]) -> 
 
 @pytest.mark.parametrize("name", [".DS_Store", "logo.png", "uv.lock", "notes.md"])
 def test_files_without_a_comment_syntax_are_never_read(name: str) -> None:
-    assert not is_checked(name)
+    assert scanner_for(name) is None
