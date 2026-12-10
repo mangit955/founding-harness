@@ -107,7 +107,7 @@ uv run founding eval fluxgate sdr --version 3 --repeat 3
 uv run founding release fluxgate sdr --reason "new pricing copy"   # submit the Draft, evaluate, approve, publish
 ```
 
-`founding seed` never publishes over a live Version: it updates the Draft from `content/agents/fluxgate-sdr.yaml`, and `founding release` ships it. It replaces the Draft only when the YAML is new (no Version has it) and the Draft holds no unsubmitted work (the Draft equals some Version). It bumps the Draft revision when it does, so an open editor gets a conflict instead of saving over it.
+`founding seed` never publishes over a live Version: it updates the Draft from `content/agents/fluxgate-sdr.yaml`, and `founding release` ships it. It replaces the Draft only when the YAML is new (no Version has it) and the Draft holds no unsubmitted work (the Draft equals some Version). It bumps the Draft revision when it does, so an open editor gets a conflict instead of saving over it. A second YAML change therefore waits until the first one is submitted.
 
 Release rules worth knowing:
 
