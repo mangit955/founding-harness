@@ -136,7 +136,7 @@ In `/admin`, **New Agent from a description** opens the builder. Type what you w
 
 **Submit as Version** then goes through the release flow above.
 
-The builder never writes code or free-form config. It returns typed operations (`set_instructions`, `add_tool`, `attach_knowledge`, `set_policy`, ...). The server applies them to a copy of the Draft and validates the result against the Catalog, so an unknown tool or Knowledge Source is refused whatever the model says. Nothing is saved until Apply, which re-applies the operations under the `draft_revision` lock. The builder is one structured-output call through the same inference, limits and tracing as a Turn; it is not a Turn. Why: [ADR 6](docs/adr/0006-the-builder-proposes-typed-operations.md). Only Admins can use the Studio. Analysts get 403; another Org's Agents get 404.
+The builder never writes code or free-form config. It returns typed operations (`set_instructions`, `add_tool`, `attach_knowledge`, `set_policy`, ...). The server applies them to a copy of the Draft and validates the result against the Catalog, so an unknown tool or Knowledge Source is refused whatever the model says. Nothing is saved until Apply. Apply re-applies the operations on the server and saves them only if the `draft_revision` is still current, checked under the row lock. The builder is one structured-output call through the same inference factory and tracing as a Turn, with its own limits (5 model requests, 80k tokens, 60 s, 4,000 output tokens). It is not a Turn. Save Draft, Submit and the builder share one validation, which also checks that the Eval Dataset exists. Why: [ADR 6](docs/adr/0006-the-builder-proposes-typed-operations.md). Only Admins can use the Studio. Analysts get 403; another Org's Agents get 404.
 
 Measured with `google/gemini-2.5-flash-lite` on 2026-12-10:
 
@@ -145,7 +145,7 @@ Measured with `google/gemini-2.5-flash-lite` on 2026-12-10:
 - That generated Agent, submitted as Version 1, passed its Evaluation Run with 22/25 cases and no Mandatory Case failures, in 27 s on the worker.
 - Three Playground Turns on its Draft completed in 1.1–4.0 s. The Playground Lead was saved in its Sandbox and summarized; live Leads and live Conversations stayed at 0.
 
-Not built: a builder that remembers the conversation on the server (the browser sends the last 12 messages), and streaming builder replies. Nothing from the slice was cut; the JSON editor shipped.
+Not built: a builder that remembers the conversation on the server (the browser sends the last 12 messages, and on the New Agent page the operations proposed so far), and streaming builder replies. Playground records stay out of every list and metric, but like Evaluation Run Sandboxes they can still be opened by id by any staff member who has the id. Nothing from the slice was cut; the JSON editor shipped.
 
 ### Observability
 

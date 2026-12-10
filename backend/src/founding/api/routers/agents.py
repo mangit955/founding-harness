@@ -155,7 +155,7 @@ class MonitoringOut(BaseModel):
     windows: list[ReleaseWindowOut]
 
 
-def _refused(error: ReleaseRefused | DraftConflict | UnknownDatasetForVersion) -> HTTPException:
+def refused(error: ReleaseRefused | DraftConflict | UnknownDatasetForVersion) -> HTTPException:
     code = error.code if isinstance(error, ReleaseRefused) else type(error).__name__
     message = str(error)
     if isinstance(error, UnknownDatasetForVersion):
@@ -216,7 +216,7 @@ async def put_draft(
     try:
         agent = await save_draft(session, runtime.catalog, agent, body.config, body.draft_revision)
     except (ReleaseRefused, DraftConflict) as error:
-        raise _refused(error) from error
+        raise refused(error) from error
     await session.commit()
     return DraftOut(draft_revision=agent.draft_revision, draft_config=agent.draft_config)
 
@@ -230,7 +230,7 @@ async def submit(
     try:
         version = await submit_draft(session, runtime.catalog, blobs, agent, principal.name)
     except ReleaseRefused as error:
-        raise _refused(error) from error
+        raise refused(error) from error
     await session.commit()
     return await _version_row(session, agent, version)
 
@@ -263,7 +263,7 @@ async def start_eval_run(
     try:
         run = await create_run(session, version, principal.name)
     except UnknownDatasetForVersion as error:
-        raise _refused(error) from error
+        raise refused(error) from error
     await session.commit()
     await defer_run(runtime.jobs, run.org_id, run.id)
     return EvalRunOut.model_validate(run)
@@ -290,7 +290,7 @@ async def approve_version(
     try:
         await approve(session, agent, version, principal.name)
     except ReleaseRefused as error:
-        raise _refused(error) from error
+        raise refused(error) from error
     await session.commit()
     return await _version_row(session, agent, version)
 
@@ -304,7 +304,7 @@ async def publish_version(
     try:
         release = await publish(session, agent, version, principal.name, body.reason)
     except ReleaseRefused as error:
-        raise _refused(error) from error
+        raise refused(error) from error
     await session.commit()
     return _release_out(release, version.number)
 
@@ -318,7 +318,7 @@ async def rollback_to_version(
     try:
         release = await rollback(session, agent, version, principal.name, body.reason)
     except ReleaseRefused as error:
-        raise _refused(error) from error
+        raise refused(error) from error
     await session.commit()
     return _release_out(release, version.number)
 

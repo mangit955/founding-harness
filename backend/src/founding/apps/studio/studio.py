@@ -52,14 +52,10 @@ def revise(
     studio: StudioCatalog, draft: dict[str, Any], operations: list[Operation]
 ) -> AgentConfig:
     raw = apply_operations(draft, operations)
-    config = validate_config(studio.catalog, set(studio.knowledge_sources), raw)
-    if config.eval_dataset is not None and config.eval_dataset not in studio.eval_datasets:
-        raise OperationRejected(f"unknown eval dataset: {config.eval_dataset}")
-    return config
+    return validate_config(studio.catalog, set(studio.knowledge_sources), studio.eval_datasets, raw)
 
 
-def new_agent_config(studio: StudioCatalog, operations: list[Operation]) -> AgentConfig:
-    config = revise(studio, STARTER_DRAFT.model_dump(mode="json"), operations)
+def check_new_agent(config: AgentConfig) -> AgentConfig:
     missing = [
         field
         for field, unset in (
@@ -72,6 +68,10 @@ def new_agent_config(studio: StudioCatalog, operations: list[Operation]) -> Agen
     if missing:
         raise OperationRejected(f"a new Agent needs its own {', '.join(missing)}")
     return config
+
+
+def new_agent_config(studio: StudioCatalog, operations: list[Operation]) -> AgentConfig:
+    return check_new_agent(revise(studio, STARTER_DRAFT.model_dump(mode="json"), operations))
 
 
 def field_changes(before: AgentConfig, after: AgentConfig) -> list[FieldChange]:

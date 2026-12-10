@@ -238,8 +238,8 @@ export type Proposal = {
 export type BuilderMessage = { role: "admin" | "builder"; content: string };
 
 export const studioApi = {
-  proposeAgent: (token: string, message: string, history: BuilderMessage[]) =>
-    request<Proposal>("POST", "/org/builder", token, { message, history }),
+  proposeAgent: (token: string, message: string, history: BuilderMessage[], baseOperations: Operation[]) =>
+    request<Proposal>("POST", "/org/builder", token, { message, history, base_operations: baseOperations }),
   createAgent: (token: string, operations: Operation[]) =>
     request<{ id: string; slug: string }>("POST", "/org/agents", token, { operations }),
   propose: (token: string, id: string, message: string, history: BuilderMessage[]) =>

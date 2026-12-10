@@ -127,6 +127,7 @@ def test_policy_fields_match_the_execution_policy() -> None:
             "policy.max_tool_calls: Input should be less than or equal to 20",
         ),
         ({"op": "set_instructions", "instructions": ""}, "instructions: String should have"),
+        ({"op": "set_eval_dataset", "dataset": "nope"}, "unknown eval dataset: nope"),
     ],
 )
 def test_an_operation_that_breaks_the_draft_is_rejected_with_the_reason(
@@ -140,7 +141,6 @@ def test_an_operation_that_breaks_the_draft_is_rejected_with_the_reason(
     ("operation", "message"),
     [
         ({"op": "remove_skill", "skill": "magic"}, "skills: magic is not on the Draft"),
-        ({"op": "set_eval_dataset", "dataset": "nope"}, "unknown eval dataset: nope"),
     ],
 )
 def test_an_impossible_operation_is_rejected(operation: dict[str, Any], message: str) -> None:

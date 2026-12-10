@@ -7,10 +7,12 @@ from httpx import AsyncClient
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from founding.apps.sdr.leads import Lead
 from founding.core.db import get_sessionmaker
-from founding.harness.conversations import Conversation, Turn
+from founding.harness.agents import Agent
+from founding.harness.conversations import Channel, Conversation, Turn
 from tests.conftest import ChatClientFactory, SeededOrg, sdr_config, seed_org, start_chat
 from tests.fakes import ScriptedModel, answer, grounded_model, tool_returns
 from tests.sdr_script import Step, scripted
@@ -37,12 +39,15 @@ CREATE: list[dict[str, Any]] = [
 
 class BuilderModel(ScriptedModel):
     feedback: list[str]
+    instructions_seen: list[str]
 
 
 def builder(*proposals: list[dict[str, Any]]) -> BuilderModel:
     feedback: list[str] = []
+    instructions_seen: list[str] = []
 
     def run(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        instructions_seen.append(str(getattr(messages[-1], "instructions", "")))
         tried = sum(isinstance(message, ModelResponse) for message in messages)
         feedback.extend(str(part.content) for part in tool_returns(messages)[len(feedback) :])
         return answer(
@@ -53,6 +58,7 @@ def builder(*proposals: list[dict[str, Any]]) -> BuilderModel:
 
     model = BuilderModel(run)
     model.feedback = feedback
+    model.instructions_seen = instructions_seen
     return model
 
 
@@ -444,3 +450,76 @@ async def test_the_builder_is_sent_back_when_a_new_agent_is_incomplete(
     assert response.status_code == 200, response.text
     assert response.json()["model_calls"] == 2
     assert "a new Agent needs its own instructions, intents" in model.feedback[0]
+
+
+async def test_the_json_editor_refuses_an_unknown_eval_dataset(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    config = sdr_config().model_dump(mode="json") | {"eval_dataset": "nope"}
+    async with chat_client(grounded_model()) as http:
+        response = await http.put(
+            f"/org/agents/{fluxgate.agent_id}/draft",
+            json={"draft_revision": 1, "config": config},
+            headers=admin(fluxgate),
+        )
+    assert response.status_code == 409
+    assert response.json()["detail"] == {
+        "code": "invalid_config",
+        "message": "unknown eval dataset: nope",
+    }
+
+
+async def test_a_question_about_a_new_agent_gets_an_answer_without_operations(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    model = builder([])
+    async with chat_client(model) as http:
+        response = await http.post(
+            "/org/builder", json={"message": "Which tools can I use?"}, headers=admin(fluxgate)
+        )
+    assert response.status_code == 200, response.text
+    assert (response.json()["operations"], response.json()["changes"]) == ([], [])
+    assert model.calls == 1
+
+
+async def test_refining_a_new_agent_keeps_the_earlier_proposal(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    friendlier = [{"op": "set_description", "description": "Friendly."}]
+    model = builder(friendlier)
+    async with chat_client(model) as http:
+        response = await http.post(
+            "/org/builder",
+            json={"message": "Make it friendlier", "base_operations": CREATE},
+            headers=admin(fluxgate),
+        )
+        created = await http.post(
+            "/org/agents",
+            json={"operations": response.json()["operations"]},
+            headers=admin(fluxgate),
+        )
+        agent = await draft_of(http, fluxgate, created.json()["id"])
+    assert response.status_code == 200, response.text
+    assert response.json()["operations"] == [*CREATE, *friendlier]
+    assert "Support Desk" in str(model.instructions_seen)
+    assert agent["draft_config"]["name"] == "Support Desk"
+    assert agent["draft_config"]["description"] == "Friendly."
+
+
+@pytest.mark.parametrize(("channel", "with_version"), [("playground", True), ("live", False)])
+async def test_the_database_ties_the_playground_to_the_draft(
+    fluxgate: SeededOrg, channel: Channel, with_version: bool
+) -> None:
+    async with get_sessionmaker()() as session:
+        agent = await session.get_one(Agent, fluxgate.agent_id)
+        session.add(
+            Conversation(
+                org_id=fluxgate.org_id,
+                agent_id=agent.id,
+                version_id=agent.live_version_id if with_version else None,
+                channel=channel,
+                visitor_id="v",
+            )
+        )
+        with pytest.raises(IntegrityError, match="playground_runs_the_draft"):
+            await session.flush()

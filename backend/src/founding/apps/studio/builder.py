@@ -8,8 +8,8 @@ from pydantic_ai import Agent, ModelRetry
 from pydantic_ai.models import Model
 from pydantic_ai.usage import UsageLimits
 
-from founding.apps.studio.operations import Operation, OperationRejected
-from founding.apps.studio.studio import STARTER_DRAFT, StudioCatalog, new_agent_config, revise
+from founding.apps.studio.operations import Operation
+from founding.apps.studio.studio import StudioCatalog, check_new_agent, revise
 from founding.core.telemetry import get_logger
 from founding.core.tracing import TraceContext, Tracer
 from founding.harness.config import AgentConfig, ExecutionPolicy
@@ -24,6 +24,7 @@ BUILDER_TIMEOUT_S = 60
 BUILDER_RETRIES = 2
 BUILDER_MAX_OUTPUT_TOKENS = 4_000
 MAX_HISTORY = 12
+MAX_REPLY_CHARS = 2_000
 
 BuilderRole = Literal["admin", "builder"]
 MODEL_ROLE: dict[BuilderRole, Role] = {"admin": "user", "builder": "assistant"}
@@ -63,7 +64,10 @@ class BuilderMessage(BaseModel):
 
 
 class BuilderProposal(BaseModel):
-    reply: str = Field(description="What you propose and why, for the Admin, in plain words.")
+    reply: str = Field(
+        max_length=MAX_REPLY_CHARS,
+        description="What you propose and why, for the Admin, in plain words.",
+    )
     operations: list[Operation] = Field(
         description="Typed edits to the Draft, applied in order. Empty when nothing should change."
     )
@@ -136,14 +140,15 @@ async def propose(
     model: Model,
     tracer: Tracer,
     trace: TraceContext,
-    draft: dict[str, object] | None,
+    draft: dict[str, object],
+    new_agent: bool,
     message: str,
     history: list[BuilderMessage],
 ) -> Proposal:
     builder = Agent(
         model,
         output_type=BuilderProposal,
-        instructions=builder_instructions(studio, draft or STARTER_DRAFT.model_dump(mode="json")),
+        instructions=builder_instructions(studio, draft),
         retries=BUILDER_RETRIES,
     )
     revised: dict[str, AgentConfig] = {}
@@ -151,12 +156,11 @@ async def propose(
     @builder.output_validator
     def check(proposal: BuilderProposal) -> BuilderProposal:
         try:
+            config = revise(studio, draft, proposal.operations)
             revised["config"] = (
-                revise(studio, draft, proposal.operations)
-                if draft is not None
-                else new_agent_config(studio, proposal.operations)
+                check_new_agent(config) if new_agent and proposal.operations else config
             )
-        except (ReleaseRefused, OperationRejected) as error:
+        except ReleaseRefused as error:
             raise ModelRetry(
                 f"These operations give an invalid Draft: {error}. Fix them and send the whole "
                 f"proposal again. Write the reply about the corrected proposal only; the Admin "
@@ -164,9 +168,7 @@ async def propose(
             ) from error
         return proposal
 
-    past: list[tuple[Role, str]] = [
-        ("user" if m.role == "admin" else "assistant", m.content) for m in history
-    ]
+    past = [(MODEL_ROLE[m.role], m.content) for m in history[-MAX_HISTORY:]]
     clock = time.perf_counter()
     with tracer.trace(trace) as span:
         try:

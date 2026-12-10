@@ -110,9 +110,15 @@ function DraftPanel({ agent, onChange }: { agent: AgentDetail; onChange: () => v
             ))}
           </nav>
           <div className="p-4">
-            {tab === "Builder" && <BuilderChat agent={agent} onApplied={onChange} />}
-            {tab === "JSON" && <JsonEditor agent={agent} onSaved={onChange} />}
-            {tab === "Playground" && <Playground agent={agent} />}
+            <div hidden={tab !== "Builder"}>
+              <BuilderChat agent={agent} onApplied={onChange} />
+            </div>
+            <div hidden={tab !== "JSON"}>
+              <JsonEditor agent={agent} onSaved={onChange} />
+            </div>
+            <div hidden={tab !== "Playground"}>
+              <Playground agent={agent} />
+            </div>
           </div>
         </>
       ) : (

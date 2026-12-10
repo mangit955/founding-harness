@@ -15,6 +15,8 @@ import { ConsentCard } from "../chat/ConsentCard";
 import { useAdminSession } from "./session";
 import { ErrorLine, failure, ms, primary, secondary, useAction } from "./ui";
 
+const MAX_BUILDER_HISTORY = 12;
+
 export const EXAMPLE_DESCRIPTION =
   "Create a support agent that answers product questions and qualifies visitors who request a demo.";
 
@@ -62,9 +64,10 @@ export function BuilderChat({ agent, onApplied }: BuilderProps) {
     const message = text.trim();
     if (!message) return;
     void run(async () => {
+      const recent = history.slice(-MAX_BUILDER_HISTORY);
       const next = agent
-        ? await studioApi.propose(token, agent.id, message, history)
-        : await studioApi.proposeAgent(token, message, history);
+        ? await studioApi.propose(token, agent.id, message, recent)
+        : await studioApi.proposeAgent(token, message, recent, proposal?.operations ?? []);
       setHistory([...history, { role: "admin", content: message }, { role: "builder", content: next.reply }]);
       setProposal(next);
       setText("");

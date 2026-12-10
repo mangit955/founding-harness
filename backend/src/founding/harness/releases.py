@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from founding.core.db import NotFound
 from founding.core.knowledge.models import KnowledgeSource
+from founding.core.settings import get_settings
 from founding.core.storage import BlobStore
 from founding.harness.agents import (
     Agent,
@@ -19,6 +20,7 @@ from founding.harness.agents import (
 )
 from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
+from founding.harness.evals.cases import dataset_names
 from founding.harness.evals.models import EvalRun, latest_run
 
 
@@ -75,7 +77,7 @@ async def org_source_slugs(session: AsyncSession, org_id: UUID) -> set[str]:
 
 
 def validate_config(
-    catalog: Catalog, source_slugs: set[str], raw: dict[str, object]
+    catalog: Catalog, source_slugs: set[str], eval_datasets: list[str], raw: dict[str, object]
 ) -> AgentConfig:
     try:
         config = AgentConfig.model_validate(raw)
@@ -90,6 +92,8 @@ def validate_config(
         for slug in config.knowledge_sources
         if slug not in source_slugs
     ]
+    if config.eval_dataset is not None and config.eval_dataset not in eval_datasets:
+        errors.append(f"unknown eval dataset: {config.eval_dataset}")
     if errors:
         raise ReleaseRefused("invalid_config", "; ".join(errors))
     return config
@@ -98,7 +102,8 @@ def validate_config(
 async def check_config(
     session: AsyncSession, catalog: Catalog, org_id: UUID, raw: dict[str, object]
 ) -> AgentConfig:
-    return validate_config(catalog, await org_source_slugs(session, org_id), raw)
+    datasets = dataset_names(get_settings().content_dir)
+    return validate_config(catalog, await org_source_slugs(session, org_id), datasets, raw)
 
 
 async def save_draft(

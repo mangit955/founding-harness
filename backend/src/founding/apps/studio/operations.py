@@ -2,6 +2,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from founding.harness.releases import ReleaseRefused
+
 PolicyField = Literal[
     "max_model_requests",
     "max_tool_calls",
@@ -103,8 +105,9 @@ Operation = Annotated[
 ListField = Literal["skills", "tools", "knowledge_sources"]
 
 
-class OperationRejected(Exception):
-    pass
+class OperationRejected(ReleaseRefused):
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid_operation", message)
 
 
 def _added(config: dict[str, Any], field: ListField, item: str) -> None:

@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from founding.api.deps import AgentEditorDep, RuntimeDep, SessionDep
-from founding.api.routers.agents import DraftOut
+from founding.api.routers.agents import DraftOut, refused
 from founding.api.routers.public_chat import (
     ConsentIn,
     ConsentOut,
@@ -20,13 +20,14 @@ from founding.apps.studio.builder import (
     BuilderMessage,
     propose,
 )
-from founding.apps.studio.operations import Operation, OperationRejected
+from founding.apps.studio.operations import Operation
 from founding.apps.studio.studio import (
     STARTER_DRAFT,
     StudioCatalog,
     apply_to_draft,
     field_changes,
     new_agent_config,
+    revise,
     studio_catalog,
 )
 from founding.core.db import NotFound, get_in_org
@@ -44,11 +45,20 @@ from founding.harness.releases import DraftConflict, ReleaseRefused
 from founding.harness.runtime import TurnRuntime
 
 router = APIRouter(prefix="/org", tags=["studio"])
+MAX_BASE_OPERATIONS = 100
 
 
 class BuilderIn(BaseModel):
     message: str = Field(min_length=1, max_length=4_000)
     history: list[BuilderMessage] = Field(default_factory=list, max_length=MAX_HISTORY)
+
+
+class NewAgentBuilderIn(BuilderIn):
+    base_operations: list[Operation] = Field(
+        default_factory=list,
+        max_length=MAX_BASE_OPERATIONS,
+        description="The operations of the proposal being refined; empty for a first proposal",
+    )
 
 
 class FieldChangeOut(BaseModel):
@@ -87,15 +97,6 @@ class PlaygroundOut(BaseModel):
     id: UUID
 
 
-def _refused(error: ReleaseRefused | OperationRejected | DraftConflict) -> HTTPException:
-    code = {
-        ReleaseRefused: "invalid_config",
-        OperationRejected: "invalid_operation",
-        DraftConflict: "DraftConflict",
-    }[type(error)]
-    return HTTPException(status.HTTP_409_CONFLICT, {"code": code, "message": str(error)})
-
-
 async def _studio(session: SessionDep, runtime: TurnRuntime, org_id: UUID) -> StudioCatalog:
     return await studio_catalog(session, runtime.catalog, org_id, get_settings().content_dir)
 
@@ -106,9 +107,16 @@ async def _proposal(
     principal: Principal,
     agent: Agent | None,
     body: BuilderIn,
+    base_operations: list[Operation],
 ) -> ProposalOut:
-    draft = agent.draft_config if agent else STARTER_DRAFT.model_dump(mode="json")
-    base_revision = agent.draft_revision if agent else None
+    starter = STARTER_DRAFT.model_dump(mode="json")
+    before = agent.draft_config if agent else starter
+    try:
+        draft = (
+            before if agent else revise(studio, starter, base_operations).model_dump(mode="json")
+        )
+    except ReleaseRefused as error:
+        raise refused(error) from error
     subject = str(agent.id) if agent else "new"
     trace = TraceContext(
         name="builder",
@@ -124,25 +132,23 @@ async def _proposal(
             runtime.model_factory(get_settings().builder_model),
             runtime.tracer,
             trace,
-            agent.draft_config if agent else None,
+            draft,
+            agent is None,
             body.message,
             body.history,
         )
     except BuilderFailed as error:
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
-            {
-                "code": error.code,
-                "message": f"The builder could not propose a valid Draft: {error}",
-            },
+            {"code": error.code, "message": f"The builder found no valid Draft: {error}"},
         ) from error
-    before = AgentConfig.model_validate(draft)
+    changes = field_changes(AgentConfig.model_validate(before), proposal.config)
     return ProposalOut(
         reply=proposal.reply,
-        operations=proposal.operations,
-        changes=[FieldChangeOut(**vars(c)) for c in field_changes(before, proposal.config)],
+        operations=[*base_operations, *proposal.operations],
+        changes=[FieldChangeOut(**vars(change)) for change in changes],
         config=proposal.config.model_dump(mode="json"),
-        base_revision=base_revision,
+        base_revision=agent.draft_revision if agent else None,
         model_calls=proposal.model_calls,
         input_tokens=proposal.input_tokens,
         output_tokens=proposal.output_tokens,
@@ -152,10 +158,10 @@ async def _proposal(
 
 @router.post("/builder")
 async def propose_new_agent(
-    body: BuilderIn, principal: AgentEditorDep, runtime: RuntimeDep, session: SessionDep
+    body: NewAgentBuilderIn, principal: AgentEditorDep, runtime: RuntimeDep, session: SessionDep
 ) -> ProposalOut:
     studio = await _studio(session, runtime, principal.org_id)
-    return await _proposal(runtime, studio, principal, None, body)
+    return await _proposal(runtime, studio, principal, None, body, body.base_operations)
 
 
 @router.post("/agents", status_code=status.HTTP_201_CREATED)
@@ -165,8 +171,8 @@ async def create_agent(
     studio = await _studio(session, runtime, principal.org_id)
     try:
         config = new_agent_config(studio, body.operations)
-    except (ReleaseRefused, OperationRejected) as error:
-        raise _refused(error) from error
+    except ReleaseRefused as error:
+        raise refused(error) from error
     agent = await create_draft_agent(session, principal.org_id, config)
     await session.commit()
     return NewAgentOut(id=agent.id, slug=agent.slug)
@@ -182,7 +188,7 @@ async def propose_draft_edits(
 ) -> ProposalOut:
     agent = await get_in_org(session, Agent, principal.org_id, agent_id)
     studio = await _studio(session, runtime, principal.org_id)
-    return await _proposal(runtime, studio, principal, agent, body)
+    return await _proposal(runtime, studio, principal, agent, body, [])
 
 
 @router.post("/agents/{agent_id}/draft/operations")
@@ -197,8 +203,8 @@ async def apply_operations(
     studio = await _studio(session, runtime, principal.org_id)
     try:
         agent = await apply_to_draft(session, studio, agent, body.operations, body.draft_revision)
-    except (ReleaseRefused, OperationRejected, DraftConflict) as error:
-        raise _refused(error) from error
+    except (ReleaseRefused, DraftConflict) as error:
+        raise refused(error) from error
     await session.commit()
     return DraftOut(draft_revision=agent.draft_revision, draft_config=agent.draft_config)
 
