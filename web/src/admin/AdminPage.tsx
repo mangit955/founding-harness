@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, Route, Routes, useNavigate } from "react-router";
 
-import { orgApi } from "../api/org";
+import { orgApi, releaseApi } from "../api/org";
 import { completeSignIn, signedInUser, signIn, signOut } from "../auth/staff";
+import { AgentPage } from "./Agent";
 import { ConversationDetailPage, ConversationList } from "./Conversations";
 import { EscalationsPage } from "./Escalations";
 import { LeadDetailPage, LeadList } from "./Leads";
@@ -119,6 +120,7 @@ function AdminShell() {
       <main className="mx-auto flex max-w-4xl flex-col gap-6 px-6 py-8">
         <Routes>
           <Route index element={<Overview />} />
+          <Route path="agents/:id" element={<AgentPage />} />
           <Route path="conversations" element={<ConversationList />} />
           <Route path="conversations/:id" element={<ConversationDetailPage />} />
           <Route path="leads" element={<LeadList />} />
@@ -133,20 +135,20 @@ function AdminShell() {
 
 function Overview() {
   const { token, me } = useAdminSession();
-  const load = useCallback(
-    () =>
-      Promise.all([
-        orgApi.agents(token),
-        orgApi.knowledgeSources(token),
-        orgApi.leads(token),
-        orgApi.escalations(token),
-      ]),
-    [token],
-  );
+  const load = useCallback(async () => {
+    const [agents, sources, leads, escalations] = await Promise.all([
+      orgApi.agents(token),
+      orgApi.knowledgeSources(token),
+      orgApi.leads(token),
+      orgApi.escalations(token),
+    ]);
+    const monitoring = await Promise.all(agents.map((agent) => releaseApi.monitoring(token, agent.id)));
+    return [agents, sources, leads, escalations, monitoring] as const;
+  }, [token]);
   const { state } = useLoad(load);
   return (
     <Loading state={state}>
-      {([agents, sources, leads, escalations]) => (
+      {([agents, sources, leads, escalations, monitoring]) => (
         <>
           <p className="text-sm text-slate-600">
             You can: <span className="font-medium">{me.permissions.join(", ").replaceAll("_", " ")}</span>
@@ -160,11 +162,25 @@ function Overview() {
             />
           </div>
           <Section title="Agents" empty={agents.length === 0}>
-            {agents.map((agent) => (
-              <Row key={agent.id} primary={agent.name} secondary={agent.slug}>
-                {agent.live_version === null ? "not live" : `live: Version ${agent.live_version}`}
-              </Row>
-            ))}
+            {agents.map((agent, index) => {
+              const current = monitoring[index]?.windows[0]?.metrics;
+              const p95 = current?.p95_latency_ms;
+              return (
+                <Row
+                  key={agent.id}
+                  primary={
+                    <Link className="text-indigo-700 underline" to={`agents/${agent.id}`}>
+                      {agent.name}
+                    </Link>
+                  }
+                  secondary={agent.slug}
+                >
+                  {agent.live_version === null ? "not live" : `live: Version ${agent.live_version}`}
+                  {current &&
+                    ` · ${current.turns} Turns since release · p95 ${p95 == null ? "–" : `${(p95 / 1000).toFixed(1)} s`}`}
+                </Row>
+              );
+            })}
           </Section>
           <Section title="Knowledge Sources" empty={sources.length === 0}>
             {sources.map((source) => (
