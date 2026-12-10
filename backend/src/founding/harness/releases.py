@@ -49,6 +49,25 @@ async def _lock_agent(session: AsyncSession, agent: Agent) -> Agent:
     return await session.get_one(Agent, agent.id, with_for_update=True, populate_existing=True)
 
 
+async def _lock_version(session: AsyncSession, version: AgentVersion) -> AgentVersion:
+    return await session.get_one(
+        AgentVersion, version.id, with_for_update=True, populate_existing=True
+    )
+
+
+async def was_published(session: AsyncSession, version: AgentVersion) -> bool:
+    found = await session.scalar(
+        select(
+            exists().where(
+                Release.org_id == version.org_id,
+                Release.agent_id == version.agent_id,
+                Release.version_id == version.id,
+            )
+        )
+    )
+    return bool(found)
+
+
 async def _unknown_sources(session: AsyncSession, org_id: UUID, config: AgentConfig) -> list[str]:
     known = set(
         await session.scalars(
@@ -128,6 +147,8 @@ def _refusal_for_run(version: AgentVersion, run: EvalRun | None) -> ReleaseRefus
         return ReleaseRefused("no_eval_run", f"{label} has no Evaluation Run yet.")
     if run.status in ("queued", "running"):
         return ReleaseRefused("eval_in_progress", f"{label}'s Evaluation Run has not finished.")
+    if run.status == "failed" and run.error is not None:
+        return ReleaseRefused("eval_run_crashed", f"{label}'s latest Evaluation Run crashed.")
     if run.status == "failed":
         failed = ", ".join(run.mandatory_failed) or "a Mandatory Case"
         return ReleaseRefused(
@@ -140,6 +161,7 @@ async def approve(
     session: AsyncSession, agent: Agent, version: AgentVersion, actor: str
 ) -> AgentVersion:
     await _lock_agent(session, agent)
+    version = await _lock_version(session, version)
     refusal = _refusal_for_run(version, await latest_run(session, version))
     if refusal is not None:
         raise refusal
@@ -167,11 +189,12 @@ async def publish(
     session: AsyncSession, agent: Agent, version: AgentVersion, actor: str, reason: str | None
 ) -> Release:
     agent = await _lock_agent(session, agent)
+    version = await _lock_version(session, version)
+    refusal = _refusal_for_run(version, await latest_run(session, version))
+    if refusal is not None:
+        raise refusal
     if version.status != "approved":
-        refusal = _refusal_for_run(version, await latest_run(session, version))
-        raise refusal or ReleaseRefused(
-            "not_approved", f"Version {version.number} is not approved."
-        )
+        raise ReleaseRefused("not_approved", f"Version {version.number} is not approved.")
     if agent.live_version_id == version.id:
         raise ReleaseRefused("already_live", f"Version {version.number} is already live.")
     agent.live_version_id = version.id
@@ -187,16 +210,7 @@ async def rollback(
     agent = await _lock_agent(session, agent)
     if agent.live_version_id == version.id:
         raise ReleaseRefused("already_live", f"Version {version.number} is already live.")
-    published_before = await session.scalar(
-        select(
-            exists().where(
-                Release.org_id == agent.org_id,
-                Release.agent_id == agent.id,
-                Release.version_id == version.id,
-            )
-        )
-    )
-    if not published_before:
+    if not await was_published(session, version):
         raise ReleaseRefused(
             "never_published",
             f"Version {version.number} was never published, so it can't be rolled back to.",

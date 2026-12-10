@@ -11,7 +11,7 @@ from pydantic_ai import Agent
 from founding.core.db import get_sessionmaker
 from founding.core.settings import Settings
 from founding.core.telemetry import register_secrets
-from founding.core.tracing import LangfuseTracer, langfuse_tracer
+from founding.core.tracing import DisabledTracer, LangfuseTracer, build_tracer, langfuse_tracer
 from founding.harness.conversations import Turn
 from tests.conftest import ChatClientFactory, SeededOrg, start_chat
 from tests.fakes import grounded_model
@@ -73,3 +73,8 @@ async def test_a_turn_is_traced_with_version_metadata_and_masked_pii(
     async with get_sessionmaker()() as session:
         row = await session.get_one(Turn, UUID(turn["turn_id"]))
     assert row.trace_id == format(root.context.trace_id, "032x")
+
+
+def test_tracing_is_off_without_langfuse_keys() -> None:
+    settings = Settings(langfuse_public_key=None, langfuse_secret_key=None)
+    assert isinstance(build_tracer(settings), DisabledTracer)

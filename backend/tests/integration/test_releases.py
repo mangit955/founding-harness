@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
@@ -8,6 +9,9 @@ from sqlalchemy import func, select
 from founding.core.db import get_sessionmaker
 from founding.harness.agents import Agent, Release, seed_agent
 from founding.harness.conversations import Conversation
+from founding.harness.evals.cases import UnknownDataset
+from founding.harness.evals.models import EvalRun
+from founding.harness.evals.runner import run_evaluation
 from tests.conftest import ChatClientFactory, SeededOrg, sdr_config, start_chat
 from tests.eval_env import (
     BREAKS_PRICING,
@@ -15,7 +19,6 @@ from tests.eval_env import (
     SCORED_CASE,
     eval_env,
     pricing_model,
-    run_now,
     uncited_model,
     write_dataset,
 )
@@ -67,7 +70,7 @@ class Studio:
         response = await self.http.post(path, headers=self.admin)
         assert response.status_code == 202, response.text
         env = eval_env(model or pricing_model(), self.content, self.blobs)
-        await run_now(env, self.org.org_id, response.json()["id"])
+        await run_evaluation(env, self.org.org_id, UUID(response.json()["id"]))
         detail = await self.http.get(f"/org/eval-runs/{response.json()['id']}", headers=self.admin)
         body: dict[str, Any] = detail.json()
         return body
@@ -228,18 +231,72 @@ async def test_a_stale_or_invalid_draft_is_refused(studio: Studio) -> None:
     assert response.json()["detail"]["code"] == "invalid_config"
 
 
-async def test_seeding_a_changed_config_updates_the_draft_and_never_publishes(
-    fluxgate: SeededOrg,
+async def test_publishing_is_refused_while_a_newer_run_has_not_finished(studio: Studio) -> None:
+    number = await studio.submit(" Be brief.")
+    await studio.evaluate(number)
+    assert (await studio.act(number, "approve")).status_code == 200
+    queued = await studio.http.post(
+        f"{studio.base}/versions/{number}/eval-runs", headers=studio.admin
+    )
+    assert queued.status_code == 202
+    publish = await studio.act(number, "publish")
+    assert publish.json()["detail"]["code"] == "eval_in_progress"
+    assert await live_number(studio) == 1
+
+
+async def test_a_run_that_crashes_is_marked_failed_instead_of_staying_running(
+    studio: Studio, tmp_path: Path
 ) -> None:
+    number = await studio.submit(" Be brief.")
+    response = await studio.http.post(
+        f"{studio.base}/versions/{number}/eval-runs", headers=studio.admin
+    )
+    run_id = UUID(response.json()["id"])
+    env = eval_env(pricing_model(), tmp_path / "no-datasets", studio.blobs)
+    with pytest.raises(UnknownDataset):
+        await run_evaluation(env, studio.org.org_id, run_id)
+    async with get_sessionmaker()() as session:
+        run = await session.get_one(EvalRun, run_id)
+    assert run.status == "failed"
+    assert run.error is not None and "UnknownDataset" in run.error
+    approve = await studio.act(number, "approve")
+    assert approve.json()["detail"]["code"] == "eval_run_crashed"
+
+
+async def seed(org: SeededOrg, instructions: str) -> Agent:
     async with get_sessionmaker()() as session:
         agent, version = await seed_agent(
-            session, fluxgate.org_id, "sdr", sdr_config(instructions="Changed by content.")
+            session, org.org_id, "sdr", sdr_config(instructions=instructions)
         )
         await session.commit()
     assert version is None
+    return agent
+
+
+async def test_seeding_a_changed_config_updates_the_draft_and_never_publishes(
+    fluxgate: SeededOrg,
+) -> None:
+    before = await seed(fluxgate, sdr_config().instructions)
+    agent = await seed(fluxgate, "Changed by content.")
     assert agent.draft_config["instructions"] == "Changed by content."
+    assert agent.draft_revision == before.draft_revision + 1
+    again = await seed(fluxgate, "Changed by content.")
+    assert again.draft_revision == agent.draft_revision
     async with get_sessionmaker()() as session:
         rows = await session.scalar(
             select(func.count()).select_from(Release).where(Release.org_id == fluxgate.org_id)
         )
     assert rows == 1
+
+
+async def test_seeding_unchanged_content_keeps_the_admins_draft(studio: Studio) -> None:
+    agent = await studio.agent()
+    config = {**agent["draft_config"], "instructions": "Edited by an Admin."}
+    body = {"draft_revision": agent["draft_revision"], "config": config}
+    assert (
+        await studio.http.put(f"{studio.base}/draft", json=body, headers=studio.admin)
+    ).is_success
+    await seed(studio.org, sdr_config().instructions)
+    after = await studio.agent()
+    assert after["draft_config"]["instructions"] == "Edited by an Admin."
+    assert after["draft_revision"] == agent["draft_revision"] + 1

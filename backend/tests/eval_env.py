@@ -1,6 +1,5 @@
 from pathlib import Path
 from typing import Any
-from uuid import UUID
 
 import yaml
 from pydantic_ai.messages import ModelMessage, ModelResponse
@@ -10,8 +9,7 @@ from founding.apps import build_catalog
 from founding.core.db import get_sessionmaker
 from founding.core.storage import LocalBlobStore
 from founding.core.tracing import DisabledTracer
-from founding.harness.evals.models import EvalRun
-from founding.harness.evals.runner import EvalEnvironment, run_evaluation
+from founding.harness.evals.runner import EvalEnvironment
 from tests.fakes import FakeEmbedder, ScriptedModel, answer, call, document_ids, tool_returns
 
 BREAKS_PRICING = "Never state prices; tell visitors to email sales."
@@ -83,7 +81,3 @@ def eval_env(model: ScriptedModel, content_dir: Path, blob_dir: Path) -> EvalEnv
         content_dir=content_dir,
         tracer=DisabledTracer(),
     )
-
-
-async def run_now(env: EvalEnvironment, org_id: UUID, run_id: str) -> EvalRun:
-    return await run_evaluation(env, org_id, UUID(run_id))

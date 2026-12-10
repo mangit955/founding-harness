@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Literal, get_args
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import (
@@ -20,8 +20,6 @@ from founding.core.db import Base, OrgScoped, TimestampMixin
 from founding.harness.agents import AgentVersion
 
 EvalRunStatus = Literal["queued", "running", "passed", "failed"]
-FinishedRunStatus = Literal["passed", "failed"]
-FINISHED_RUN_STATUSES: tuple[FinishedRunStatus, ...] = get_args(FinishedRunStatus)
 
 
 class EvalRun(OrgScoped, TimestampMixin, Base):

@@ -109,12 +109,26 @@ async def freeze_version(
     return version
 
 
+async def _seed_draft(session: AsyncSession, agent: Agent, config: AgentConfig) -> None:
+    await session.refresh(agent, with_for_update=True)
+    seeded = config_hash(config)
+    frozen = await session.scalar(
+        select(AgentVersion.id).where(
+            AgentVersion.agent_id == agent.id, AgentVersion.config_hash == seeded
+        )
+    )
+    if frozen is not None or config_hash(AgentConfig.model_validate(agent.draft_config)) == seeded:
+        return
+    agent.draft_config = config.model_dump(mode="json")
+    agent.draft_revision += 1
+
+
 async def seed_agent(
     session: AsyncSession, org_id: UUID, slug: str, config: AgentConfig
 ) -> tuple[Agent, AgentVersion | None]:
     agent = await get_or_create_agent(session, org_id, slug, config)
     if agent.live_version_id is not None:
-        agent.draft_config = config.model_dump(mode="json")
+        await _seed_draft(session, agent, config)
         return agent, None
     version = await freeze_version(session, agent, config, submitted_by=SEED_ACTOR)
     version.status = "approved"

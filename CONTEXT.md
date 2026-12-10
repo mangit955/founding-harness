@@ -30,6 +30,10 @@ _Avoid_: Deploy, release, go-live
 Making an earlier, previously published Version the Live Version again.
 _Avoid_: Revert, undo
 
+**Release**:
+The audit record of one Publication or Rollback: which Version, who, when and why. Each Release starts a monitoring window that lasts until the next one.
+_Avoid_: Deployment, changelog entry
+
 **Approval**:
 An Admin's sign-off on a Version, permitted only when its latest Evaluation Run passed every Mandatory Case.
 _Avoid_: Review, accept

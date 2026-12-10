@@ -38,8 +38,6 @@ class TurnSpan(Protocol):
 
 
 class Tracer(Protocol):
-    enabled: bool
-
     def trace(self, context: TraceContext) -> AbstractContextManager[TurnSpan]: ...
 
     def flush(self) -> None: ...
@@ -53,8 +51,6 @@ class _NoSpan:
 
 
 class DisabledTracer:
-    enabled = False
-
     @contextmanager
     def trace(self, context: TraceContext) -> Iterator[TurnSpan]:
         yield _NoSpan()
@@ -100,8 +96,6 @@ class _LangfuseSpan:
 
 
 class LangfuseTracer:
-    enabled = True
-
     def __init__(self, client: Langfuse) -> None:
         self.client = client
 

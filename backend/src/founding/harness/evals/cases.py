@@ -1,4 +1,3 @@
-import hashlib
 from pathlib import Path
 from typing import Literal
 
@@ -77,7 +76,3 @@ def load_dataset(content_dir: Path, name: str) -> EvalDataset:
     if len(set(ids)) != len(ids):
         raise ValueError(f"duplicate case ids in {path}")
     return dataset
-
-
-def dataset_hash(dataset: EvalDataset) -> str:
-    return hashlib.sha256(dataset.model_dump_json().encode()).hexdigest()

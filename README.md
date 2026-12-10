@@ -107,7 +107,13 @@ uv run founding eval fluxgate sdr --version 3 --repeat 3
 uv run founding release fluxgate sdr --reason "new pricing copy"   # submit the Draft, evaluate, approve, publish
 ```
 
-`founding seed` never publishes over a live Version: it updates the Draft from `content/agents/fluxgate-sdr.yaml`, and `founding release` ships it.
+`founding seed` never publishes over a live Version: it updates the Draft from `content/agents/fluxgate-sdr.yaml`, and `founding release` ships it. It only touches the Draft when the YAML matches neither an existing Version nor the current Draft, and it bumps the Draft revision, so an open editor gets a conflict instead of silently saving over it. A changed YAML does replace an unsubmitted Draft.
+
+Release rules worth knowing:
+
+- Publishing checks the Version's latest Evaluation Run at the moment of publishing, so a rerun that is still queued or running blocks it.
+- Rollback checks only that the Version was published before, not its latest Evaluation Run. It is the fast way back.
+- An Evaluation Run whose job crashes (an unknown dataset, a database error) is marked failed with the error, and approval answers `eval_run_crashed` until a new run passes. A case that errors inside a run is stored as a failed case; start a new run to retry it.
 
 The [`evals`](.github/workflows/evals.yml) workflow runs the dataset on GitHub Actions on demand (Actions → evals → Run workflow) and on `v*` tags. It needs the repository secret `OPENROUTER_API_KEY`; the Langfuse secrets are optional. The per-case report is uploaded as an artifact.
 
@@ -124,7 +130,7 @@ Case 6 started as Mandatory and was demoted after 2 of 3. The first run scored 2
 
 With Langfuse keys set, every Turn is one Langfuse trace: the model calls, tool calls and the reply, with the Version number as the trace version and `agent_id`, `config_hash`, `channel` and `turn_id` as metadata. The conversation id is the session. Emails, phone numbers and secrets are masked before anything leaves the process (`[email]`, `[phone]`, `[secret]`), with the same redaction the logs use. Prompts are versioned by our Versions, not by Langfuse prompt management ([ADR 8](docs/adr/0008-the-version-is-the-prompt-source-of-truth.md)).
 
-The Agent page in `/admin` shows monitoring per release window, from live traffic only: Conversations, Turns, error rate, p50 and p95 latency, tokens per Turn, Leads and Escalations. Not built in this slice: a chart of these numbers over time; the table is the same data.
+The Agent page in `/admin` shows monitoring per release window, from live traffic only: Conversations, Turns, error rate, p50 and p95 latency, tokens per Turn, Leads and Escalations. Not built in this slice: a chart of these numbers over time (the table is the same data), and sending eval results to Langfuse as scores (PLAN §7). Results live in our tables and the per-run JSON report; eval Turns are still traced, tagged with channel `eval`.
 
 ### Footprint
 

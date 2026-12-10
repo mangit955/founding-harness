@@ -342,7 +342,7 @@ function MonitoringTable({ monitoring }: { monitoring: Monitoring }) {
       <p className="px-4 pt-2 text-xs text-slate-500">
         Live traffic only; Evaluation Run Sandboxes are excluded.{" "}
         {monitoring.tracing_enabled
-          ? `Traces: Langfuse (${monitoring.langfuse_host}), filter by tag version:<n>.`
+          ? `Traces: Langfuse (${monitoring.langfuse_host}), filter by tags agent:<agent id> and version:<n>.`
           : "Langfuse tracing is off (no keys configured)."}
       </p>
       <div className="overflow-x-auto p-2">

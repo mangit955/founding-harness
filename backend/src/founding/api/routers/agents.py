@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import exists, select
+from sqlalchemy import select
 
 from founding.api.deps import (
     AgentEditorDep,
@@ -42,6 +42,7 @@ from founding.harness.releases import (
     rollback,
     save_draft,
     submit_draft,
+    was_published,
 )
 
 router = APIRouter(prefix="/org", tags=["releases"])
@@ -161,19 +162,12 @@ def _refused(error: ReleaseRefused | DraftConflict | UnknownDatasetForVersion) -
     return HTTPException(status.HTTP_409_CONFLICT, {"code": code, "message": message})
 
 
-async def _was_published(session: SessionDep, version: AgentVersion) -> bool:
-    found = await session.scalar(
-        select(exists().where(Release.org_id == version.org_id, Release.version_id == version.id))
-    )
-    return bool(found)
-
-
 async def _version_row(session: SessionDep, agent: Agent, version: AgentVersion) -> VersionRowOut:
     run = await latest_run(session, version)
     return VersionRowOut(
         **VersionOut.model_validate(version).model_dump(),
         live=agent.live_version_id == version.id,
-        published_before=await _was_published(session, version),
+        published_before=await was_published(session, version),
         latest_run=EvalRunOut.model_validate(run) if run else None,
     )
 

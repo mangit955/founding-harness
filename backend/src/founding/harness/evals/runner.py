@@ -22,7 +22,7 @@ from founding.core.knowledge.embedding import Embedder
 from founding.core.knowledge.models import Chunk
 from founding.core.knowledge.service import RetrievedChunk
 from founding.core.storage import BlobStore
-from founding.core.telemetry import get_logger
+from founding.core.telemetry import get_logger, redact
 from founding.core.tracing import Tracer
 from founding.harness.agents import AgentVersion
 from founding.harness.catalog import Catalog
@@ -356,15 +356,30 @@ async def _finish(env: EvalEnvironment, run_id: UUID, dataset: EvalDataset) -> E
         key = f"evals/{run.org_id}/{run.id}.json"
         env.blobs.put(key, _report(run, results))
         run.report_blob_key = key
-        version = await session.get_one(AgentVersion, run.version_id, with_for_update=True)
-        newest = await latest_run(session, version)
-        if newest is not None and newest.id == run.id:
-            if run.status == "failed":
-                version.status = "failed"
-            elif version.status != "approved":
-                version.status = "passed"
+        await _settle_version(session, run)
         await session.commit()
         return run
+
+
+async def _settle_version(session: AsyncSession, run: EvalRun) -> None:
+    version = await session.get_one(AgentVersion, run.version_id, with_for_update=True)
+    newest = await latest_run(session, version)
+    if newest is None or newest.id != run.id:
+        return
+    if run.status == "failed":
+        version.status = "failed"
+    elif version.status != "approved":
+        version.status = "passed"
+
+
+async def _abort(env: EvalEnvironment, run_id: UUID, error: BaseException) -> None:
+    async with env.sessions() as session:
+        run = await session.get_one(EvalRun, run_id, with_for_update=True)
+        run.status = "failed"
+        run.error = redact(f"{type(error).__name__}: {error}")
+        run.finished_at = datetime.now(UTC)
+        await _settle_version(session, run)
+        await session.commit()
 
 
 def _report(run: EvalRun, results: list[EvalResult]) -> bytes:
@@ -398,18 +413,23 @@ async def run_evaluation(
     env: EvalEnvironment, org_id: UUID, run_id: UUID, concurrency: int = CASE_CONCURRENCY
 ) -> EvalRun:
     run, version = await _start(env, org_id, run_id)
-    dataset = load_dataset(env.content_dir, run.dataset)
-    done = await _stored_case_ids(env, run)
-    pending = [case for case in dataset.cases if case.id not in done]
-    log.info("eval_run_started", run_id=str(run_id), pending=len(pending), stored=len(done))
-    gate = asyncio.Semaphore(concurrency)
+    try:
+        dataset = load_dataset(env.content_dir, run.dataset)
+        done = await _stored_case_ids(env, run)
+        pending = [case for case in dataset.cases if case.id not in done]
+        log.info("eval_run_started", run_id=str(run_id), pending=len(pending), stored=len(done))
+        gate = asyncio.Semaphore(concurrency)
 
-    async def one(case: EvalCase) -> None:
-        async with gate:
-            await _store_result(env, run, await run_case(env, version, case))
+        async def one(case: EvalCase) -> None:
+            async with gate:
+                await _store_result(env, run, await run_case(env, version, case))
 
-    await asyncio.gather(*(one(case) for case in pending))
-    finished = await _finish(env, run_id, dataset)
+        await asyncio.gather(*(one(case) for case in pending))
+        finished = await _finish(env, run_id, dataset)
+    except Exception as error:
+        log.exception("eval_run_aborted", run_id=str(run_id))
+        await _abort(env, run_id, error)
+        raise
     log.info("eval_run_finished", run_id=str(run_id), status=finished.status)
     env.tracer.flush()
     return finished
