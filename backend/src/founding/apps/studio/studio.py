@@ -58,6 +58,22 @@ def revise(
     return config
 
 
+def new_agent_config(studio: StudioCatalog, operations: list[Operation]) -> AgentConfig:
+    config = revise(studio, STARTER_DRAFT.model_dump(mode="json"), operations)
+    missing = [
+        field
+        for field, unset in (
+            ("name", config.name == STARTER_DRAFT.name),
+            ("instructions", config.instructions == STARTER_DRAFT.instructions),
+            ("intents", not config.intents),
+        )
+        if unset
+    ]
+    if missing:
+        raise OperationRejected(f"a new Agent needs its own {', '.join(missing)}")
+    return config
+
+
 def field_changes(before: AgentConfig, after: AgentConfig) -> list[FieldChange]:
     old, new = before.model_dump(mode="json"), after.model_dump(mode="json")
     changes = []

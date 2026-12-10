@@ -9,7 +9,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.usage import UsageLimits
 
 from founding.apps.studio.operations import Operation, OperationRejected
-from founding.apps.studio.studio import StudioCatalog, revise
+from founding.apps.studio.studio import STARTER_DRAFT, StudioCatalog, new_agent_config, revise
 from founding.core.telemetry import get_logger
 from founding.core.tracing import TraceContext, Tracer
 from founding.harness.config import AgentConfig, ExecutionPolicy
@@ -19,7 +19,7 @@ from founding.harness.runtime import failure_code
 
 log = get_logger(__name__)
 
-BUILDER_LIMITS = UsageLimits(request_limit=4, total_tokens_limit=80_000)
+BUILDER_LIMITS = UsageLimits(request_limit=5, total_tokens_limit=80_000)
 BUILDER_TIMEOUT_S = 60
 BUILDER_RETRIES = 2
 BUILDER_MAX_OUTPUT_TOKENS = 4_000
@@ -35,8 +35,11 @@ or free-form configuration: you choose only from the Catalog below. Nothing chan
 Admin reviews your operations and clicks Apply.
 
 Rules:
-- Propose the fewest operations that do what the Admin asked. Leave other fields alone unless \
-the config would be invalid without a change.
+- When the current Draft is the starter (named "New Agent"), the Admin is creating an Agent: \
+build a complete one with set_name, set_description, set_instructions, set_intents, the skills, \
+tools and knowledge it needs, and set_eval_dataset when a dataset fits its job.
+- When editing an existing Draft, propose the fewest operations that do what the Admin asked. \
+Leave other fields alone unless the config would be invalid without a change.
 - Every add_skill needs an add_tool for each id in that skill's required_tools, in the same \
 proposal, unless the Draft already has it. search_knowledge needs at least one knowledge source.
 - Each operation takes one kind of id: add_tool and remove_tool take a tool id, add_skill and \
@@ -133,14 +136,14 @@ async def propose(
     model: Model,
     tracer: Tracer,
     trace: TraceContext,
-    draft: dict[str, object],
+    draft: dict[str, object] | None,
     message: str,
     history: list[BuilderMessage],
 ) -> Proposal:
     builder = Agent(
         model,
         output_type=BuilderProposal,
-        instructions=builder_instructions(studio, draft),
+        instructions=builder_instructions(studio, draft or STARTER_DRAFT.model_dump(mode="json")),
         retries=BUILDER_RETRIES,
     )
     revised: dict[str, AgentConfig] = {}
@@ -148,7 +151,11 @@ async def propose(
     @builder.output_validator
     def check(proposal: BuilderProposal) -> BuilderProposal:
         try:
-            revised["config"] = revise(studio, dict(draft), proposal.operations)
+            revised["config"] = (
+                revise(studio, draft, proposal.operations)
+                if draft is not None
+                else new_agent_config(studio, proposal.operations)
+            )
         except (ReleaseRefused, OperationRejected) as error:
             raise ModelRetry(
                 f"These operations give an invalid Draft: {error}. Fix them and send the whole "

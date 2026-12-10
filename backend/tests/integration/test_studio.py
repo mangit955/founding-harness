@@ -413,3 +413,34 @@ async def test_the_playground_answers_with_the_draft_while_live_traffic_keeps_th
     assert (played.status_code, live.status_code) == (200, 200)
     assert "DRAFT-ONLY instructions." in seen[0]
     assert "DRAFT-ONLY instructions." not in seen[1]
+
+
+async def test_a_new_agent_without_its_own_instructions_and_intents_is_refused(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    async with chat_client(grounded_model()) as http:
+        response = await http.post(
+            "/org/agents",
+            json={"operations": [{"op": "set_name", "name": "Half Done"}]},
+            headers=admin(fluxgate),
+        )
+        agents = await http.get("/org/agents", headers=admin(fluxgate))
+    assert response.status_code == 409
+    assert response.json()["detail"] == {
+        "code": "invalid_operation",
+        "message": "a new Agent needs its own instructions, intents",
+    }
+    assert len(agents.json()) == 1
+
+
+async def test_the_builder_is_sent_back_when_a_new_agent_is_incomplete(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    model = builder([{"op": "set_name", "name": "Half Done"}], CREATE)
+    async with chat_client(model) as http:
+        response = await http.post(
+            "/org/builder", json={"message": EXAMPLE}, headers=admin(fluxgate)
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["model_calls"] == 2
+    assert "a new Agent needs its own instructions, intents" in model.feedback[0]

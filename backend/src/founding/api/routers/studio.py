@@ -26,7 +26,7 @@ from founding.apps.studio.studio import (
     StudioCatalog,
     apply_to_draft,
     field_changes,
-    revise,
+    new_agent_config,
     studio_catalog,
 )
 from founding.core.db import NotFound, get_in_org
@@ -124,7 +124,7 @@ async def _proposal(
             runtime.model_factory(get_settings().builder_model),
             runtime.tracer,
             trace,
-            draft,
+            agent.draft_config if agent else None,
             body.message,
             body.history,
         )
@@ -164,7 +164,7 @@ async def create_agent(
 ) -> NewAgentOut:
     studio = await _studio(session, runtime, principal.org_id)
     try:
-        config = revise(studio, STARTER_DRAFT.model_dump(mode="json"), body.operations)
+        config = new_agent_config(studio, body.operations)
     except (ReleaseRefused, OperationRejected) as error:
         raise _refused(error) from error
     agent = await create_draft_agent(session, principal.org_id, config)
