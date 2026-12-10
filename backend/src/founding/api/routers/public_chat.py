@@ -131,7 +131,8 @@ async def send_message(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found") from error
     except TurnInProgress as error:
         raise HTTPException(
-            status.HTTP_409_CONFLICT, "this message is still being answered"
+            status.HTTP_409_CONFLICT,
+            "this message is already being answered; resend it shortly to get the reply",
         ) from error
     except TurnRejected as error:
         raise HTTPException(

@@ -482,6 +482,31 @@ async def test_a_rerun_turn_sees_only_earlier_turns_and_the_transcript_stays_in_
     ]
 
 
+async def test_history_leaves_out_turns_that_are_still_running(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    seen: list[list[str]] = []
+
+    def run(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append(
+            [
+                str(part.content)
+                for message in messages
+                if isinstance(message, ModelRequest)
+                for part in message.parts
+                if isinstance(part, UserPromptPart)
+            ]
+        )
+        return direct_answer(messages, info)
+
+    async with chat_client(ScriptedModel(run)) as http:
+        headers, conversation_id = await start_chat(http, fluxgate)
+        await insert_running_turn(conversation_id, "busy", started=datetime.now(UTC))
+        await send(http, headers, conversation_id, "Next question", "m2")
+
+    assert seen == [["Next question"]]  # no unanswered "How much is Growth?" from the busy Turn
+
+
 async def test_reusing_a_message_id_for_different_text_is_rejected(
     chat_client: ChatClientFactory, fluxgate: SeededOrg
 ) -> None:

@@ -55,7 +55,10 @@ ModelFactory = Callable[[str], Model]
 
 
 class TurnInProgress(Exception):
-    """The same client_message_id is being answered right now. Retry shortly."""
+    """This client_message_id is being answered right now, or finished a moment ago.
+
+    Either way the client should resend it shortly: the resend returns the stored reply.
+    """
 
 
 class TurnRejected(Exception):
@@ -156,7 +159,9 @@ class TurnRuntime:
                 turn.status = "running"
                 turn.started_at = datetime.now(UTC)
             else:
-                turn = await _new_turn(session, conversation, version, client_message_id, text)
+                turn = await _new_turn(
+                    session, conversation, version, config, client_message_id, text
+                )
 
             history = await _history(session, conversation.id, turn.id, policy.max_history_messages)
             await session.commit()
@@ -317,11 +322,12 @@ async def _new_turn(
     session: AsyncSession,
     conversation: Conversation,
     version: AgentVersion,
+    config: AgentConfig,
     client_message_id: str,
     text: str,
 ) -> Turn:
     """Check the Execution Policy, then add a 'running' Turn and the user's message."""
-    policy = version.agent_config().policy
+    policy = config.policy
     if len(text) > policy.max_input_chars:
         raise TurnRejected(
             "input_too_long", f"Messages are limited to {policy.max_input_chars} characters."
@@ -340,7 +346,7 @@ async def _new_turn(
         version_id=version.id,
         client_message_id=client_message_id,
         status="running",
-        model=version.agent_config().model,
+        model=config.model,
     )
     session.add(turn)
     await session.flush()  # gives the Turn its id
@@ -359,12 +365,16 @@ async def _new_turn(
 async def _history(
     session: AsyncSession, conversation_id: UUID, current_turn_id: UUID, limit: int
 ) -> list[tuple[Role, str]]:
-    """The last `limit` messages from Turns that came before this one, oldest first."""
+    """The last `limit` messages of finished Turns that came before this one, oldest first."""
     if limit == 0:
         return []
+    # When the current Turn was created (a subquery, so it runs inside the same SQL statement).
     current_created_at = select(Turn.created_at).where(Turn.id == current_turn_id).scalar_subquery()
-    earlier = messages_in_order(conversation_id).where(Turn.created_at < current_created_at)
-    rows = list(await session.scalars(earlier))[-limit:]
+    earlier = messages_in_order(conversation_id).where(
+        Turn.created_at < current_created_at,
+        Turn.status.in_(["completed", "failed"]),  # skip Turns still running or interrupted
+    )
+    rows = list(await session.scalars(earlier))[-limit:]  # keep only the newest `limit`
     history: list[tuple[Role, str]] = []
     for message in rows:
         role: Role = "user" if message.role == "user" else "assistant"

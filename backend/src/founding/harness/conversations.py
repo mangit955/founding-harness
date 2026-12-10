@@ -41,7 +41,7 @@ class Conversation(IdMixin, TimestampMixin, Base):
     visitor_id: Mapped[str] = mapped_column(String(64))  # the token subject that owns it
 
 
-class Turn(IdMixin, TimestampMixin, Base):
+class Turn(IdMixin, Base):
     __tablename__ = "turns"
     __table_args__ = (UniqueConstraint("conversation_id", "client_message_id"),)
 
@@ -53,7 +53,12 @@ class Turn(IdMixin, TimestampMixin, Base):
     client_message_id: Mapped[str] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(String(16))  # running | completed | failed | interrupted
     model: Mapped[str] = mapped_column(String(200))
-    # created_at (from TimestampMixin) orders Turns; started_at moves if an interrupted Turn reruns.
+    # created_at orders the Turns of a Conversation. clock_timestamp() is the moment of the
+    # INSERT (after the conversation lock), unlike now(), which is when the transaction began.
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    # started_at moves when an interrupted Turn is run again.
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     latency_ms: Mapped[int | None] = mapped_column(Integer)
