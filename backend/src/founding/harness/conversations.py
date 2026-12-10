@@ -1,8 +1,9 @@
 from datetime import datetime, timedelta
 from typing import Any, Literal, get_args
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Integer,
@@ -19,15 +20,18 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from founding.core.db import Base, NotFound, OrgScoped, TimestampMixin
+from founding.core.db import Base, NotFound, OrgScoped, TimestampMixin, get_in_org
 from founding.core.identity import AccessDenied, Principal
-from founding.harness.agents import Agent
+from founding.harness.agents import Agent, AgentVersion
+from founding.harness.config import AgentConfig
 from founding.harness.context import ConsentStatus, Role
 from founding.harness.deps import ToolCallStatus
 from founding.harness.reply import AgentReply, Grounding
 
 Channel = Literal["live", "playground", "eval"]
 LIVE_SCOPE = "live"
+PLAYGROUND_SCOPE_PREFIX = "playground:"
+DRAFT_LABEL = "draft"
 TurnStatus = Literal["running", "completed", "failed", "interrupted"]
 FinishedTurnStatus = Literal["completed", "failed"]
 FINISHED_TURN_STATUSES: tuple[FinishedTurnStatus, ...] = get_args(FinishedTurnStatus)
@@ -35,9 +39,14 @@ FINISHED_TURN_STATUSES: tuple[FinishedTurnStatus, ...] = get_args(FinishedTurnSt
 
 class Conversation(OrgScoped, TimestampMixin, Base):
     __tablename__ = "conversations"
+    __table_args__ = (
+        CheckConstraint(
+            "(channel = 'playground') = (version_id IS NULL)", name="playground_runs_the_draft"
+        ),
+    )
 
     agent_id: Mapped[UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), index=True)
-    version_id: Mapped[UUID] = mapped_column(ForeignKey("agent_versions.id"))
+    version_id: Mapped[UUID | None] = mapped_column(ForeignKey("agent_versions.id"))
     channel: Mapped[Channel] = mapped_column(String(16))
     scope: Mapped[str] = mapped_column(String(64), default=LIVE_SCOPE, server_default=LIVE_SCOPE)
     visitor_id: Mapped[str] = mapped_column(String(64))
@@ -55,7 +64,7 @@ class Turn(OrgScoped, Base):
     conversation_id: Mapped[UUID] = mapped_column(
         ForeignKey("conversations.id", ondelete="CASCADE")
     )
-    version_id: Mapped[UUID] = mapped_column(ForeignKey("agent_versions.id"))
+    version_id: Mapped[UUID | None] = mapped_column(ForeignKey("agent_versions.id"))
     client_message_id: Mapped[str] = mapped_column(String(100))
     status: Mapped[TurnStatus] = mapped_column(String(16))
     model: Mapped[str] = mapped_column(String(200))
@@ -141,6 +150,33 @@ async def start_conversation(
     session.add(conversation)
     await session.flush()
     return conversation
+
+
+async def start_playground_conversation(
+    session: AsyncSession, principal: Principal
+) -> Conversation:
+    assert principal.agent_id is not None
+    conversation = Conversation(
+        org_id=principal.org_id,
+        agent_id=principal.agent_id,
+        version_id=None,
+        channel="playground",
+        scope=f"{PLAYGROUND_SCOPE_PREFIX}{uuid4().hex}",
+        visitor_id=principal.subject,
+    )
+    session.add(conversation)
+    await session.flush()
+    return conversation
+
+
+async def conversation_config(
+    session: AsyncSession, conversation: Conversation
+) -> tuple[AgentConfig, AgentVersion | None]:
+    if conversation.version_id is None:
+        agent = await get_in_org(session, Agent, conversation.org_id, conversation.agent_id)
+        return AgentConfig.model_validate(agent.draft_config), None
+    version = await get_in_org(session, AgentVersion, conversation.org_id, conversation.version_id)
+    return version.agent_config(), version
 
 
 async def get_own_conversation(

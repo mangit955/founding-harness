@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from founding.core.db import NotFound
 from founding.core.knowledge.models import KnowledgeSource
+from founding.core.settings import get_settings
 from founding.core.storage import BlobStore
 from founding.harness.agents import (
     Agent,
@@ -19,6 +20,7 @@ from founding.harness.agents import (
 )
 from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
+from founding.harness.evals.cases import dataset_names
 from founding.harness.evals.models import EvalRun, latest_run
 
 
@@ -68,24 +70,14 @@ async def was_published(session: AsyncSession, version: AgentVersion) -> bool:
     return bool(found)
 
 
-async def _unknown_sources(session: AsyncSession, org_id: UUID, config: AgentConfig) -> list[str]:
-    known = set(
-        await session.scalars(
-            select(KnowledgeSource.slug).where(
-                KnowledgeSource.org_id == org_id,
-                KnowledgeSource.slug.in_(config.knowledge_sources),
-            )
-        )
+async def org_source_slugs(session: AsyncSession, org_id: UUID) -> set[str]:
+    return set(
+        await session.scalars(select(KnowledgeSource.slug).where(KnowledgeSource.org_id == org_id))
     )
-    return [
-        f"unknown knowledge source: {slug}"
-        for slug in config.knowledge_sources
-        if slug not in known
-    ]
 
 
-async def check_config(
-    session: AsyncSession, catalog: Catalog, org_id: UUID, raw: dict[str, object]
+def validate_config(
+    catalog: Catalog, source_slugs: set[str], eval_datasets: list[str], raw: dict[str, object]
 ) -> AgentConfig:
     try:
         config = AgentConfig.model_validate(raw)
@@ -95,10 +87,23 @@ async def check_config(
             for item in error.errors()
         )
         raise ReleaseRefused("invalid_config", problems) from error
-    errors = catalog.validate_config(config) + await _unknown_sources(session, org_id, config)
+    errors = catalog.validate_config(config) + [
+        f"unknown knowledge source: {slug}"
+        for slug in config.knowledge_sources
+        if slug not in source_slugs
+    ]
+    if config.eval_dataset is not None and config.eval_dataset not in eval_datasets:
+        errors.append(f"unknown eval dataset: {config.eval_dataset}")
     if errors:
         raise ReleaseRefused("invalid_config", "; ".join(errors))
     return config
+
+
+async def check_config(
+    session: AsyncSession, catalog: Catalog, org_id: UUID, raw: dict[str, object]
+) -> AgentConfig:
+    datasets = dataset_names(get_settings().content_dir)
+    return validate_config(catalog, await org_source_slugs(session, org_id), datasets, raw)
 
 
 async def save_draft(

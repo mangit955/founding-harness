@@ -17,7 +17,7 @@ export type ChatState =
       error: string | null;
     };
 
-const CONSENT_GIVEN_MESSAGE = "I've shared my email and agreed to be contacted.";
+export const CONSENT_GIVEN_MESSAGE = "I've shared my email and agreed to be contacted.";
 
 const storageKey = (org: string, agent: string) => `founding.chat.${org}.${agent}`;
 

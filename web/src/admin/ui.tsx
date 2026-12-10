@@ -84,3 +84,35 @@ export const label = (value: string | null) => (value ? value.replaceAll("_", " 
 export const ms = (value: number | null) => (value === null ? "–" : `${(value / 1000).toFixed(1)} s`);
 
 export const pct = (value: number | null) => (value === null ? "–" : `${(value * 100).toFixed(0)}%`);
+
+export function useAction(onDone: () => void) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (action: () => Promise<unknown>) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await action();
+      onDone();
+    } catch (reason) {
+      setError(failure(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { error, busy, run };
+}
+
+export function ErrorLine({ error }: { error: string | null }) {
+  if (!error) return null;
+  return (
+    <p role="alert" className="border-b border-red-100 bg-red-50 px-4 py-2 text-sm text-red-700">
+      {error}
+    </p>
+  );
+}
+
+const button = "rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50";
+export const primary = `${button} bg-indigo-600 text-white hover:bg-indigo-500`;
+export const secondary = `${button} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
+

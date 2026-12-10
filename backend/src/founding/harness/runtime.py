@@ -23,7 +23,7 @@ from founding.core.knowledge import service as knowledge
 from founding.core.knowledge.embedding import Embedder
 from founding.core.telemetry import get_logger
 from founding.core.tracing import DisabledTracer, TraceContext, Tracer
-from founding.harness.agents import AgentVersion
+from founding.harness.agents import AgentVersion, config_hash
 from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
 from founding.harness.context import (
@@ -35,12 +35,14 @@ from founding.harness.context import (
     history_messages,
 )
 from founding.harness.conversations import (
+    DRAFT_LABEL,
     FINISHED_TURN_STATUSES,
     Conversation,
     FinishedTurnStatus,
     Message,
     ToolCall,
     Turn,
+    conversation_config,
     finished_status,
     get_own_conversation,
     messages_in_order,
@@ -163,8 +165,7 @@ class TurnRuntime:
             conversation = await get_own_conversation(
                 session, principal, conversation_id, lock=True
             )
-            version = await session.get_one(AgentVersion, conversation.version_id)
-            config = version.agent_config()
+            config, version = await conversation_config(session, conversation)
             policy = config.policy
 
             turn = await _turn_by_client_id(session, conversation.id, client_message_id)
@@ -182,7 +183,7 @@ class TurnRuntime:
             history = await _history(session, conversation, turn.id, policy.max_history_messages)
             state = describe_state(conversation.consent_status, conversation.state)
             await session.commit()
-            trace = _trace_context(conversation, version, turn.id, text)
+            trace = _trace_context(conversation, version, config, turn.id, text)
             return _StartedTurn(turn.id, conversation.org_id, config, history, state, trace)
 
     def _knowledge_search(self, org_id: UUID, config: AgentConfig) -> KnowledgeSearch:
@@ -240,7 +241,7 @@ class TurnRuntime:
             )
             return result.output, result.usage, None
         except Exception as error:
-            error_code = _error_code(error)
+            error_code = failure_code(error)
             if error_code == "internal_error":
                 log.exception("turn_crashed", turn_id=str(deps.turn_id))
             else:
@@ -301,27 +302,32 @@ class TurnRuntime:
 
 
 def _trace_context(
-    conversation: Conversation, version: AgentVersion, turn_id: UUID, text: str
+    conversation: Conversation,
+    version: AgentVersion | None,
+    config: AgentConfig,
+    turn_id: UUID,
+    text: str,
 ) -> TraceContext:
+    label = DRAFT_LABEL if version is None else str(version.number)
     return TraceContext(
         name="turn",
         session_id=str(conversation.id),
-        version=str(version.number),
+        version=label,
         metadata={
             "org_id": str(conversation.org_id),
             "agent_id": str(conversation.agent_id),
-            "version": str(version.number),
-            "config_hash": version.config_hash,
+            "version": label,
+            "config_hash": config_hash(config),
             "channel": conversation.channel,
             "scope": conversation.scope,
             "turn_id": str(turn_id),
         },
-        tags=[f"agent:{conversation.agent_id}", f"version:{version.number}", conversation.channel],
+        tags=[f"agent:{conversation.agent_id}", f"version:{label}", conversation.channel],
         input=text,
     )
 
 
-def _error_code(error: Exception) -> str:
+def failure_code(error: Exception) -> str:
     if isinstance(error, InferenceNotConfigured):
         return "inference_not_configured"
     if isinstance(error, UsageLimitExceeded):
@@ -359,7 +365,7 @@ async def _check_same_text(session: AsyncSession, turn: Turn, text: str) -> None
 async def _new_turn(
     session: AsyncSession,
     conversation: Conversation,
-    version: AgentVersion,
+    version: AgentVersion | None,
     config: AgentConfig,
     client_message_id: str,
     text: str,
@@ -380,7 +386,7 @@ async def _new_turn(
     turn = Turn(
         org_id=conversation.org_id,
         conversation_id=conversation.id,
-        version_id=version.id,
+        version_id=version.id if version else None,
         client_message_id=client_message_id,
         status="running",
         model=config.model,

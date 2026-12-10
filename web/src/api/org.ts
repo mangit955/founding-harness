@@ -1,5 +1,5 @@
 import { request } from "./http";
-import type { ConsentStatus } from "./public";
+import type { Consent, ConsentChoice, ConsentStatus, Turn } from "./public";
 
 export type StaffKind = "admin" | "analyst" | "service";
 
@@ -217,4 +217,42 @@ export const releaseApi = {
   rollback: (token: string, id: string, number: number, reason: string) =>
     request<ReleaseEntry>("POST", `${versionPath(id, number)}/rollback`, token, { reason }),
   monitoring: (token: string, id: string) => request<Monitoring>("GET", `${agentPath(id)}/monitoring`, token),
+};
+
+export type Operation = { op: string } & Record<string, unknown>;
+
+export type FieldChange = { field: string; before: unknown; after: unknown };
+
+export type Proposal = {
+  reply: string;
+  operations: Operation[];
+  changes: FieldChange[];
+  base_revision: number | null;
+  model_calls: number;
+  latency_ms: number;
+};
+
+export type BuilderMessage = { role: "admin" | "builder"; content: string };
+
+export const studioApi = {
+  proposeAgent: (token: string, message: string, history: BuilderMessage[], baseOperations: Operation[]) =>
+    request<Proposal>("POST", "/org/builder", token, { message, history, base_operations: baseOperations }),
+  createAgent: (token: string, operations: Operation[]) =>
+    request<{ id: string; slug: string }>("POST", "/org/agents", token, { operations }),
+  propose: (token: string, id: string, message: string, history: BuilderMessage[]) =>
+    request<Proposal>("POST", `${agentPath(id)}/builder`, token, { message, history }),
+  apply: (token: string, id: string, draftRevision: number, operations: Operation[]) =>
+    request<{ draft_revision: number }>("POST", `${agentPath(id)}/draft/operations`, token, {
+      draft_revision: draftRevision,
+      operations,
+    }),
+  startPlayground: (token: string, id: string) =>
+    request<{ id: string }>("POST", `${agentPath(id)}/playground`, token),
+  sendPlayground: (token: string, id: string, conversationId: string, clientMessageId: string, text: string) =>
+    request<Turn>("POST", `${agentPath(id)}/playground/${enc(conversationId)}/messages`, token, {
+      client_message_id: clientMessageId,
+      text,
+    }),
+  decidePlaygroundConsent: (token: string, id: string, conversationId: string, choice: ConsentChoice) =>
+    request<Consent>("POST", `${agentPath(id)}/playground/${enc(conversationId)}/consent`, token, choice),
 };

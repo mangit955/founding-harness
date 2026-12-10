@@ -18,12 +18,11 @@ from founding.apps.sdr.leads import (
     NextAction,
     unsummarized_leads,
 )
-from founding.core.db import get_in_org, get_sessionmaker
+from founding.core.db import get_sessionmaker
 from founding.core.inference import build_model
 from founding.core.jobs import JobQueue, ProcrastinateQueue, retry_stalled_jobs
 from founding.core.telemetry import get_logger, redact
-from founding.harness.agents import AgentVersion
-from founding.harness.conversations import Conversation, list_messages
+from founding.harness.conversations import Conversation, conversation_config, list_messages
 
 log = get_logger(__name__)
 
@@ -76,7 +75,7 @@ async def _lead_context(session: AsyncSession, lead: Lead) -> tuple[str, str] | 
     )
     if conversation is None:
         return None
-    version = await get_in_org(session, AgentVersion, lead.org_id, conversation.version_id)
+    config, _version = await conversation_config(session, conversation)
     transcript = "\n".join(
         f"{message.role}: {redact(message.content)}"
         for message in await list_messages(session, conversation)
@@ -86,7 +85,7 @@ async def _lead_context(session: AsyncSession, lead: Lead) -> tuple[str, str] | 
         f"<facts>\n{json.dumps(facts, sort_keys=True)}\n</facts>\n"
         f"<transcript>\n{transcript}\n</transcript>"
     )
-    return version.agent_config().model, prompt
+    return config.model, prompt
 
 
 async def summarize_lead(
