@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from founding.api.routers import health, public_chat
+from founding.api.web import mount_web
 from founding.apps import build_catalog
 from founding.core.db import get_sessionmaker
 from founding.core.inference import build_model
@@ -44,6 +45,8 @@ def create_app(runtime: TurnRuntime | None = None) -> FastAPI:
         app.state.runtime = runtime
     app.include_router(health.router)
     app.include_router(public_chat.router)
+    if not mount_web(app, settings.web_dir):
+        log.info("web_app_not_built", web_dir=str(settings.web_dir))
     return app
 
 
