@@ -1,3 +1,4 @@
+import copy
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -154,18 +155,7 @@ def _apply(config: dict[str, Any], operation: Operation) -> None:
 
 
 def apply_operations(draft: dict[str, Any], operations: list[Operation]) -> dict[str, Any]:
-    config: dict[str, Any] = {
-        "skills": [],
-        "tools": [],
-        "knowledge_sources": [],
-        "intents": [],
-        "policy": {},
-        **draft,
-    }
-    config = {
-        key: list(value) if isinstance(value, list) else value for key, value in config.items()
-    }
-    config["policy"] = dict(config["policy"])
+    config = copy.deepcopy(draft)
     for operation in operations:
         _apply(config, operation)
     return config

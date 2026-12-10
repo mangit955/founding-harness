@@ -227,11 +227,8 @@ export type Proposal = {
   reply: string;
   operations: Operation[];
   changes: FieldChange[];
-  config: AgentConfig;
   base_revision: number | null;
   model_calls: number;
-  input_tokens: number;
-  output_tokens: number;
   latency_ms: number;
 };
 

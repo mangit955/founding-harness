@@ -1,4 +1,3 @@
-from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
@@ -20,11 +19,11 @@ from founding.apps.studio.builder import (
     BuilderMessage,
     propose,
 )
-from founding.apps.studio.operations import Operation
+from founding.apps.studio.operations import Operation, apply_operations
 from founding.apps.studio.studio import (
     STARTER_DRAFT,
+    FieldChange,
     StudioCatalog,
-    apply_to_draft,
     field_changes,
     new_agent_config,
     revise,
@@ -41,7 +40,7 @@ from founding.harness.conversations import (
     Conversation,
     start_playground_conversation,
 )
-from founding.harness.releases import DraftConflict, ReleaseRefused
+from founding.harness.releases import DraftConflict, ReleaseRefused, save_draft
 from founding.harness.runtime import TurnRuntime
 
 router = APIRouter(prefix="/org", tags=["studio"])
@@ -61,16 +60,10 @@ class NewAgentBuilderIn(BuilderIn):
     )
 
 
-class FieldChangeOut(BaseModel):
-    field: str
-    before: Any
-    after: Any
-
-
 class ProposalOut(BaseModel):
     reply: str
     operations: list[Operation]
-    changes: list[FieldChangeOut]
+    changes: list[FieldChange]
     config: dict[str, object]
     base_revision: int | None
     model_calls: int
@@ -142,11 +135,10 @@ async def _proposal(
             status.HTTP_502_BAD_GATEWAY,
             {"code": error.code, "message": f"The builder found no valid Draft: {error}"},
         ) from error
-    changes = field_changes(AgentConfig.model_validate(before), proposal.config)
     return ProposalOut(
         reply=proposal.reply,
         operations=[*base_operations, *proposal.operations],
-        changes=[FieldChangeOut(**vars(change)) for change in changes],
+        changes=field_changes(AgentConfig.model_validate(before), proposal.config),
         config=proposal.config.model_dump(mode="json"),
         base_revision=agent.draft_revision if agent else None,
         model_calls=proposal.model_calls,
@@ -192,7 +184,7 @@ async def propose_draft_edits(
 
 
 @router.post("/agents/{agent_id}/draft/operations")
-async def apply_operations(
+async def apply_draft_operations(
     agent_id: UUID,
     body: OperationsIn,
     principal: AgentEditorDep,
@@ -200,9 +192,9 @@ async def apply_operations(
     session: SessionDep,
 ) -> DraftOut:
     agent = await get_in_org(session, Agent, principal.org_id, agent_id)
-    studio = await _studio(session, runtime, principal.org_id)
     try:
-        agent = await apply_to_draft(session, studio, agent, body.operations, body.draft_revision)
+        draft = apply_operations(agent.draft_config, body.operations)
+        agent = await save_draft(session, runtime.catalog, agent, draft, body.draft_revision)
     except (ReleaseRefused, DraftConflict) as error:
         raise refused(error) from error
     await session.commit()
@@ -218,13 +210,11 @@ def _tester(principal: Principal, agent_id: UUID) -> Principal:
 async def _playground(
     session: SessionDep, principal: Principal, agent_id: UUID, conversation_id: UUID
 ) -> Principal:
-    agent = await get_in_org(session, Agent, principal.org_id, agent_id)
     conversation = await get_in_org(session, Conversation, principal.org_id, conversation_id)
-    tester = _tester(principal, agent.id)
-    mine = conversation.agent_id == agent.id and conversation.visitor_id == tester.subject
+    tester = _tester(principal, agent_id)
+    mine = conversation.agent_id == agent_id and conversation.visitor_id == tester.subject
     if conversation.channel != "playground" or not mine:
         raise NotFound("Playground conversation")
-    await session.rollback()
     return tester
 
 

@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 
 import {
@@ -12,12 +12,13 @@ import {
 } from "../api/org";
 import type { Consent, ConsentChoice, Message } from "../api/public";
 import { ConsentCard } from "../chat/ConsentCard";
+import { CONSENT_GIVEN_MESSAGE, userMessage } from "../chat/useChat";
 import { useAdminSession } from "./session";
 import { ErrorLine, failure, ms, primary, secondary, useAction } from "./ui";
 
 const MAX_BUILDER_HISTORY = 12;
 
-export const EXAMPLE_DESCRIPTION =
+const EXAMPLE_DESCRIPTION =
   "Create a support agent that answers product questions and qualifies visitors who request a demo.";
 
 const shown = (value: unknown) =>
@@ -157,10 +158,11 @@ export function JsonEditor({ agent, onSaved }: { agent: AgentDetail; onSaved: ()
   const [parseError, setParseError] = useState<string | null>(null);
 
   const { draft_config: draft, draft_revision: revision } = agent;
+  const saved = useMemo(() => pretty(draft), [revision]);
   useEffect(() => {
-    setText(pretty(draft));
+    setText(saved);
     setParseError(null);
-  }, [revision]);
+  }, [saved]);
 
   const save = () => {
     let config: AgentConfig;
@@ -187,7 +189,7 @@ export function JsonEditor({ agent, onSaved }: { agent: AgentDetail; onSaved: ()
       />
       <p className="text-xs text-slate-500">The server validates the JSON against the Catalog before it saves.</p>
       <div>
-        <button type="button" className={secondary} disabled={busy || text === pretty(draft)} onClick={save}>
+        <button type="button" className={secondary} disabled={busy || text === saved} onClick={save}>
           Save Draft
         </button>
       </div>
@@ -219,10 +221,7 @@ export function Playground({ agent }: { agent: AgentDetail }) {
   const send = async (content: string) => {
     setSending(true);
     setError(null);
-    setMessages((current) => [
-      ...current,
-      { role: "user", content, citations: [], intent: null, grounding: null, requests_consent: false },
-    ]);
+    setMessages((current) => [...current, userMessage(content)]);
     try {
       const id = conversationId ?? (await studioApi.startPlayground(token, agent.id)).id;
       setConversationId(id);
@@ -246,7 +245,7 @@ export function Playground({ agent }: { agent: AgentDetail }) {
   const decide = async (choice: ConsentChoice) => {
     if (!conversationId) return;
     setConsent(await studioApi.decidePlaygroundConsent(token, agent.id, conversationId, choice));
-    if (choice.decision === "given") await send("I've shared my email and agreed to be contacted.");
+    if (choice.decision === "given") await send(CONSENT_GIVEN_MESSAGE);
   };
 
   const asked = messages.some((message) => message.requests_consent);

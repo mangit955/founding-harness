@@ -168,7 +168,7 @@ async def propose(
             ) from error
         return proposal
 
-    past = [(MODEL_ROLE[m.role], m.content) for m in history[-MAX_HISTORY:]]
+    past = [(MODEL_ROLE[m.role], m.content) for m in history]
     clock = time.perf_counter()
     with tracer.trace(trace) as span:
         try:

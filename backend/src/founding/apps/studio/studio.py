@@ -3,17 +3,17 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from founding.apps.studio.operations import Operation, OperationRejected, apply_operations
 from founding.core.knowledge.models import KnowledgeSource
-from founding.harness.agents import Agent
 from founding.harness.builtin import DEFAULT_MODEL
 from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
 from founding.harness.evals.cases import dataset_names
-from founding.harness.releases import DraftConflict, save_draft, validate_config
+from founding.harness.releases import validate_config
 
 STARTER_DRAFT = AgentConfig(
     name="New Agent",
@@ -29,8 +29,7 @@ class StudioCatalog:
     eval_datasets: list[str]
 
 
-@dataclass(frozen=True)
-class FieldChange:
+class FieldChange(BaseModel):
     field: str
     before: Any
     after: Any
@@ -80,27 +79,10 @@ def field_changes(before: AgentConfig, after: AgentConfig) -> list[FieldChange]:
     for field in AgentConfig.model_fields:
         if field == "policy":
             changes += [
-                FieldChange(f"policy.{key}", old["policy"][key], value)
+                FieldChange(field=f"policy.{key}", before=old["policy"][key], after=value)
                 for key, value in new["policy"].items()
                 if old["policy"][key] != value
             ]
         elif old[field] != new[field]:
-            changes.append(FieldChange(field, old[field], new[field]))
+            changes.append(FieldChange(field=field, before=old[field], after=new[field]))
     return changes
-
-
-async def apply_to_draft(
-    session: AsyncSession,
-    studio: StudioCatalog,
-    agent: Agent,
-    operations: list[Operation],
-    expected_revision: int,
-) -> Agent:
-    if agent.draft_revision != expected_revision:
-        raise DraftConflict(
-            f"the Draft is at revision {agent.draft_revision}, not {expected_revision}"
-        )
-    config = revise(studio, agent.draft_config, operations)
-    return await save_draft(
-        session, studio.catalog, agent, config.model_dump(mode="json"), expected_revision
-    )
