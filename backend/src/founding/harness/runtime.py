@@ -22,6 +22,7 @@ from founding.core.jobs import JobQueue
 from founding.core.knowledge import service as knowledge
 from founding.core.knowledge.embedding import Embedder
 from founding.core.telemetry import get_logger
+from founding.core.tracing import DisabledTracer, TraceContext, Tracer
 from founding.harness.agents import AgentVersion
 from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
@@ -52,6 +53,7 @@ from founding.harness.reply import FALLBACK_MESSAGE, AgentReply, Grounding, chec
 log = get_logger(__name__)
 
 ModelFactory = Callable[[str], Model]
+SearchWrapper = Callable[[KnowledgeSearch], KnowledgeSearch]
 
 
 class TurnInProgress(Exception):
@@ -78,6 +80,7 @@ class _StartedTurn:
     config: AgentConfig
     history: list[tuple[Role, str]]
     conversation_state: str
+    trace: TraceContext
 
 
 class TurnRuntime:
@@ -88,12 +91,16 @@ class TurnRuntime:
         embedder: Embedder,
         model_factory: ModelFactory,
         jobs: JobQueue,
+        tracer: Tracer | None = None,
+        search_wrapper: SearchWrapper | None = None,
     ) -> None:
         self.catalog = catalog
         self.sessions = sessions
         self.embedder = embedder
         self.model_factory = model_factory
         self.jobs = jobs
+        self.tracer = tracer or DisabledTracer()
+        self.search_wrapper = search_wrapper
 
     async def run_turn(
         self, principal: Principal, conversation_id: UUID, client_message_id: str, text: str
@@ -103,6 +110,19 @@ class TurnRuntime:
             return stored
 
         started = await self._start(principal, conversation_id, client_message_id, text)
+        with self.tracer.trace(started.trace) as span:
+            result = await self._answer(principal, conversation_id, started, text, span.trace_id)
+            span.finish(result.reply.message)
+        return result
+
+    async def _answer(
+        self,
+        principal: Principal,
+        conversation_id: UUID,
+        started: _StartedTurn,
+        text: str,
+        trace_id: str | None,
+    ) -> TurnResult:
         deps = TurnDeps(
             principal=principal,
             org_id=started.org_id,
@@ -121,7 +141,7 @@ class TurnRuntime:
             reply = _asking_for_consent(reply)
         latency_ms = int((time.perf_counter() - clock) * 1000)
         status: FinishedTurnStatus = "failed" if error_code else "completed"
-        await self._finish(deps, reply, usage, status, error_code, latency_ms)
+        await self._finish(deps, reply, usage, status, error_code, latency_ms, trace_id)
         log.info("turn_finished", turn_id=str(deps.turn_id), status=status, error=error_code)
         return TurnResult(turn_id=deps.turn_id, status=status, reply=reply)
 
@@ -162,7 +182,8 @@ class TurnRuntime:
             history = await _history(session, conversation, turn.id, policy.max_history_messages)
             state = describe_state(conversation.consent_status, conversation.state)
             await session.commit()
-            return _StartedTurn(turn.id, conversation.org_id, config, history, state)
+            trace = _trace_context(conversation, version, turn.id, text)
+            return _StartedTurn(turn.id, conversation.org_id, config, history, state, trace)
 
     def _knowledge_search(self, org_id: UUID, config: AgentConfig) -> KnowledgeSearch:
         async def search(query: str) -> list[knowledge.RetrievedChunk]:
@@ -171,7 +192,7 @@ class TurnRuntime:
                     session, self.embedder, org_id, config.knowledge_sources, query
                 )
 
-        return search
+        return self.search_wrapper(search) if self.search_wrapper else search
 
     async def _run_model(
         self, deps: TurnDeps, history: list[tuple[Role, str]], text: str, conversation_state: str
@@ -223,7 +244,9 @@ class TurnRuntime:
             if error_code == "internal_error":
                 log.exception("turn_crashed", turn_id=str(deps.turn_id))
             else:
-                log.warning("turn_failed", turn_id=str(deps.turn_id), error=error_code)
+                log.warning(
+                    "turn_failed", turn_id=str(deps.turn_id), error=error_code, detail=str(error)
+                )
             grounding = Grounding.NOT_FOUND if deps.retrieval_failed else Grounding.NOT_APPLICABLE
             return AgentReply(message=FALLBACK_MESSAGE, grounding=grounding), None, error_code
 
@@ -235,10 +258,12 @@ class TurnRuntime:
         status: FinishedTurnStatus,
         error_code: str | None,
         latency_ms: int,
+        trace_id: str | None,
     ) -> None:
         async with self.sessions() as session:
             turn = await session.get_one(Turn, deps.turn_id)
             turn.status = status
+            turn.trace_id = trace_id
             turn.error_code = error_code
             turn.finished_at = datetime.now(UTC)
             turn.latency_ms = latency_ms
@@ -273,6 +298,27 @@ class TurnRuntime:
                     )
                 )
             await session.commit()
+
+
+def _trace_context(
+    conversation: Conversation, version: AgentVersion, turn_id: UUID, text: str
+) -> TraceContext:
+    return TraceContext(
+        name="turn",
+        session_id=str(conversation.id),
+        version=str(version.number),
+        metadata={
+            "org_id": str(conversation.org_id),
+            "agent_id": str(conversation.agent_id),
+            "version": str(version.number),
+            "config_hash": version.config_hash,
+            "channel": conversation.channel,
+            "scope": conversation.scope,
+            "turn_id": str(turn_id),
+        },
+        tags=[f"agent:{conversation.agent_id}", f"version:{version.number}", conversation.channel],
+        input=text,
+    )
 
 
 def _error_code(error: Exception) -> str:

@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from founding.core.db import Base, OrgScoped, TimestampMixin, get_in_org
+from founding.harness.catalog import SandboxRecords
 from founding.harness.conversations import LIVE_SCOPE, Conversation
+from founding.harness.monitoring import ReleaseWindow, in_window, live_conversations_of
 
 NextAction = Literal["book_demo", "send_pricing", "route_to_support", "nurture"]
 CommercialIntent = Literal["low", "medium", "high"]
@@ -187,3 +189,38 @@ async def unsummarized_leads(
         )
     )
     return [(org_id, lead_id) for org_id, lead_id in rows]
+
+
+async def sandbox_leads(session: AsyncSession, org_id: UUID, scope: str) -> SandboxRecords:
+    leads = await session.scalars(select(Lead).where(Lead.org_id == org_id, Lead.scope == scope))
+    return [
+        {"email": lead.email, **{field: getattr(lead, field) for field in REQUIREMENT_FIELDS}}
+        for lead in leads
+    ]
+
+
+async def sandbox_escalations(session: AsyncSession, org_id: UUID, scope: str) -> SandboxRecords:
+    rows = await session.scalars(
+        select(Escalation).where(Escalation.org_id == org_id, Escalation.scope == scope)
+    )
+    return [{"reason": row.reason, "status": row.status} for row in rows]
+
+
+async def release_counts(
+    session: AsyncSession, org_id: UUID, window: ReleaseWindow
+) -> tuple[int, int]:
+    async def count(record: type[Lead] | type[Escalation]) -> int:
+        found = await session.scalar(
+            select(func.count())
+            .select_from(record)
+            .join(Conversation, Conversation.id == record.conversation_id)
+            .where(
+                record.org_id == org_id,
+                record.scope == LIVE_SCOPE,
+                live_conversations_of(org_id, window.release.version_id),
+                in_window(record.created_at, window.starts_at, window.ends_at),
+            )
+        )
+        return found or 0
+
+    return await count(Lead), await count(Escalation)

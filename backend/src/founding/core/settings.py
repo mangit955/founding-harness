@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr | None = None
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
 
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_host: str = Field(
+        default="https://cloud.langfuse.com",
+        description="Langfuse base URL, e.g. the EU or US cloud.",
+    )
+
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_cache_dir: Path = Field(
         default=Path("./var/models"), description="Where the embedding model is downloaded."
@@ -50,6 +57,15 @@ class Settings(BaseSettings):
     )
     oidc_audience: str = "founding-api"
     oidc_web_client_id: str = "founding-web"
+
+    @property
+    def tracing_configured(self) -> bool:
+        secret = self.langfuse_secret_key
+        return bool(self.langfuse_public_key and secret and secret.get_secret_value())
+
+    def secret_values(self) -> list[str]:
+        secrets = [self.openrouter_api_key, self.langfuse_secret_key, self.visitor_token_secret]
+        return [secret.get_secret_value() for secret in secrets if secret is not None]
 
     @property
     def signing_keys_url(self) -> str:

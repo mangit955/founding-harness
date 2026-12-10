@@ -111,3 +111,110 @@ export const orgApi = {
   resolveEscalation: (token: string, id: string) =>
     request<Escalation>("POST", `/org/escalations/${enc(id)}/resolve`, token),
 };
+
+export type VersionStatus = "candidate" | "passed" | "failed" | "approved";
+export type EvalRunStatus = "queued" | "running" | "passed" | "failed";
+
+export type EvalRun = {
+  id: string;
+  status: EvalRunStatus;
+  dataset: string;
+  started_by: string;
+  created_at: string;
+  finished_at: string | null;
+  case_count: number;
+  passed_count: number;
+  mandatory_failed: string[];
+};
+
+export type EvalCheck = { check: Record<string, unknown>; passed: boolean; detail: string };
+
+export type EvalResult = {
+  case_id: string;
+  number: number;
+  title: string;
+  category: string;
+  mandatory: boolean;
+  passed: boolean;
+  checks: EvalCheck[];
+  transcript: Record<string, unknown>[];
+  error: string | null;
+  latency_ms: number;
+  input_tokens: number;
+  output_tokens: number;
+};
+
+export type EvalRunDetail = EvalRun & { version: number; results: EvalResult[] };
+
+export type VersionRow = {
+  number: number;
+  config_hash: string;
+  created_at: string;
+  status: VersionStatus;
+  submitted_by: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  live: boolean;
+  published_before: boolean;
+  latest_run: EvalRun | null;
+};
+
+export type AgentConfig = Record<string, unknown> & { instructions: string; policy: Record<string, number> };
+
+export type AgentDetail = AgentSummary & {
+  draft_revision: number;
+  draft_config: AgentConfig;
+  versions: VersionRow[];
+};
+
+export type ReleaseAction = "publish" | "rollback";
+
+export type ReleaseEntry = {
+  id: string;
+  version: number;
+  action: ReleaseAction;
+  actor: string;
+  reason: string | null;
+  created_at: string;
+};
+
+export type WindowMetrics = {
+  conversations: number;
+  turns: number;
+  failed_turns: number;
+  error_rate: number | null;
+  p50_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  avg_tokens: number | null;
+  leads: number;
+  escalations: number;
+};
+
+export type Monitoring = {
+  tracing_enabled: boolean;
+  langfuse_host: string | null;
+  windows: { release: ReleaseEntry; ends_at: string | null; metrics: WindowMetrics }[];
+};
+
+const agentPath = (id: string) => `/org/agents/${enc(id)}`;
+const versionPath = (id: string, number: number) => `${agentPath(id)}/versions/${number}`;
+
+export const releaseApi = {
+  agent: (token: string, id: string) => request<AgentDetail>("GET", agentPath(id), token),
+  saveDraft: (token: string, id: string, draftRevision: number, config: AgentConfig) =>
+    request<{ draft_revision: number }>("PUT", `${agentPath(id)}/draft`, token, {
+      draft_revision: draftRevision,
+      config,
+    }),
+  submit: (token: string, id: string) => request<VersionRow>("POST", `${agentPath(id)}/versions`, token),
+  evaluate: (token: string, id: string, number: number) =>
+    request<EvalRun>("POST", `${versionPath(id, number)}/eval-runs`, token),
+  run: (token: string, runId: string) => request<EvalRunDetail>("GET", `/org/eval-runs/${enc(runId)}`, token),
+  approve: (token: string, id: string, number: number) =>
+    request<VersionRow>("POST", `${versionPath(id, number)}/approve`, token),
+  publish: (token: string, id: string, number: number, reason: string) =>
+    request<ReleaseEntry>("POST", `${versionPath(id, number)}/publish`, token, { reason }),
+  rollback: (token: string, id: string, number: number, reason: string) =>
+    request<ReleaseEntry>("POST", `${versionPath(id, number)}/rollback`, token, { reason }),
+  monitoring: (token: string, id: string) => request<Monitoring>("GET", `${agentPath(id)}/monitoring`, token),
+};

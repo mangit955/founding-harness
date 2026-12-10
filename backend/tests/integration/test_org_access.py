@@ -6,10 +6,13 @@ from pathlib import Path
 import pytest
 from httpx import AsyncClient
 from pydantic import SecretStr
+from sqlalchemy import func, select
 
 from founding.core.db import get_sessionmaker
 from founding.core.settings import get_settings
-from founding.harness.agents import upsert_live_agent
+from founding.harness.agents import AgentVersion, Release, seed_agent
+from founding.harness.evals.models import EvalRun
+from founding.harness.evals.runner import create_run
 from tests.conftest import ChatClientFactory, SeededOrg, sdr_config, seed_org, start_chat
 from tests.fakes import grounded_model
 from tests.staff_tokens import bearer, staff_token
@@ -21,12 +24,34 @@ PRICING = "# Pricing\n\n## Growth\n\nGrowth costs $499 per month.\n"
 class Tenant:
     org: SeededOrg
     conversation_id: str
+    eval_run_id: str
 
     def resource_paths(self) -> list[str]:
+        agent = f"/org/agents/{self.org.agent_id}"
         return [
-            f"/org/agents/{self.org.agent_id}",
+            agent,
             f"/org/knowledge-sources/{self.org.source_id}",
             f"/org/conversations/{self.conversation_id}",
+            f"{agent}/versions/1",
+            f"{agent}/releases",
+            f"{agent}/monitoring",
+            f"/org/eval-runs/{self.eval_run_id}",
+        ]
+
+    def release_writes(self, draft_revision: int = 1) -> list[tuple[str, str, object]]:
+        agent = f"/org/agents/{self.org.agent_id}"
+        reason = {"reason": "access test"}
+        return [
+            (
+                "PUT",
+                f"{agent}/draft",
+                {"draft_revision": draft_revision, "config": sdr_config().model_dump()},
+            ),
+            ("POST", f"{agent}/versions", None),
+            ("POST", f"{agent}/versions/1/eval-runs", None),
+            ("POST", f"{agent}/versions/1/approve", None),
+            ("POST", f"{agent}/versions/1/publish", reason),
+            ("POST", f"{agent}/versions/1/rollback", reason),
         ]
 
 
@@ -39,7 +64,14 @@ async def _tenant(http: AsyncClient, tmp_path: Path) -> Tenant:
         headers=headers,
     )
     assert response.status_code == 200, response.text
-    return Tenant(org, conversation_id)
+    async with get_sessionmaker()() as session:
+        version = await session.scalar(
+            select(AgentVersion).where(AgentVersion.agent_id == org.agent_id)
+        )
+        assert version is not None
+        run = await create_run(session, version, "access test")
+        await session.commit()
+    return Tenant(org, conversation_id, str(run.id))
 
 
 @pytest.fixture
@@ -200,7 +232,7 @@ async def test_a_visitor_token_for_one_agent_cannot_use_another_agents_conversat
     http: AsyncClient, ours: Tenant
 ) -> None:
     async with get_sessionmaker()() as session:
-        await upsert_live_agent(session, ours.org.org_id, "second", sdr_config(name="Second"))
+        await seed_agent(session, ours.org.org_id, "second", sdr_config(name="Second"))
         await session.commit()
     token = await http.post(f"/public/orgs/{ours.org.org_slug}/agents/second/visitor-token")
     other_agent = bearer(token.json()["token"])
@@ -223,6 +255,62 @@ async def test_a_visitor_cannot_reach_another_orgs_conversation(
 
 
 SENTINEL_API_KEY = "sk-or-v1-" + secrets.token_hex(24)
+SENTINEL_LANGFUSE_KEY = "sk-lf-" + secrets.token_hex(16)
+
+
+async def _send(
+    http: AsyncClient, method: str, path: str, body: object, headers: dict[str, str]
+) -> int:
+    response = await http.request(method, path, json=body, headers=headers)
+    return response.status_code
+
+
+async def test_an_analyst_cannot_edit_evaluate_or_release(http: AsyncClient, ours: Tenant) -> None:
+    analyst = as_("analyst", ours)
+    codes = [await _send(http, *write, analyst) for write in ours.release_writes()]
+    assert codes == [403] * len(codes)
+
+
+async def test_a_service_identity_can_run_evals_but_not_release(
+    http: AsyncClient, ours: Tenant
+) -> None:
+    service = as_("service", ours)
+    codes = {
+        path.rsplit("/", 1)[-1]: await _send(http, m, path, b, service)
+        for m, path, b in ours.release_writes()
+    }
+    assert codes == {
+        "draft": 403,
+        "versions": 403,
+        "eval-runs": 202,
+        "approve": 403,
+        "publish": 403,
+        "rollback": 403,
+    }
+
+
+async def _release_state(org: SeededOrg) -> tuple[int, int, int]:
+    async with get_sessionmaker()() as session:
+        versions = await session.scalar(
+            select(func.count()).select_from(AgentVersion).where(AgentVersion.org_id == org.org_id)
+        )
+        releases = await session.scalar(
+            select(func.count()).select_from(Release).where(Release.org_id == org.org_id)
+        )
+        runs = await session.scalar(
+            select(func.count()).select_from(EvalRun).where(EvalRun.org_id == org.org_id)
+        )
+    return versions or 0, releases or 0, runs or 0
+
+
+async def test_release_writes_into_another_org_are_not_found_and_change_nothing(
+    http: AsyncClient, ours: Tenant, theirs: Tenant
+) -> None:
+    before = await _release_state(theirs.org)
+    admin = as_("admin", ours)
+    codes = [await _send(http, *write, admin) for write in theirs.release_writes()]
+    assert codes == [404] * len(codes)
+    assert await _release_state(theirs.org) == before
 
 
 async def test_no_secret_or_token_appears_in_responses_or_logs(
@@ -234,6 +322,8 @@ async def test_no_secret_or_token_appears_in_responses_or_logs(
 ) -> None:
     settings = get_settings()
     monkeypatch.setattr(settings, "openrouter_api_key", SecretStr(SENTINEL_API_KEY))
+    monkeypatch.setattr(settings, "langfuse_public_key", "pk-lf-test")
+    monkeypatch.setattr(settings, "langfuse_secret_key", SecretStr(SENTINEL_LANGFUSE_KEY))
     admin, analyst = as_("admin", ours), as_("analyst", ours)
     visitor = await http.post(
         f"/public/orgs/{ours.org.org_slug}/agents/{ours.org.agent_slug}/visitor-token"
@@ -268,6 +358,7 @@ async def test_no_secret_or_token_appears_in_responses_or_logs(
     output = "\n".join([*bodies, captured.out, captured.err])
     secrets = {
         "openrouter key": SENTINEL_API_KEY,
+        "langfuse secret key": SENTINEL_LANGFUSE_KEY,
         "visitor signing secret": settings.visitor_token_secret.get_secret_value(),
         "admin token": admin["Authorization"].removeprefix("Bearer "),
         "analyst token": analyst["Authorization"].removeprefix("Bearer "),

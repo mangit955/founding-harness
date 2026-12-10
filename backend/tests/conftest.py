@@ -11,6 +11,7 @@ import yaml
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.engine import make_url
 
+from founding.core.tracing import Tracer
 from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
 from tests.fakes import FakeEmbedder, RecordingQueue, ScriptedModel
@@ -67,7 +68,7 @@ async def seed_org(config: AgentConfig, blob_dir: Path) -> SeededOrg:
     from founding.core.identity import get_or_create_org
     from founding.core.knowledge.service import get_or_create_source, ingest_files
     from founding.core.storage import LocalBlobStore
-    from founding.harness.agents import Agent, upsert_live_agent
+    from founding.harness.agents import seed_agent
 
     slug = f"org-{uuid4().hex[:8]}"
     async with get_sessionmaker()() as session:
@@ -75,8 +76,7 @@ async def seed_org(config: AgentConfig, blob_dir: Path) -> SeededOrg:
         source = await get_or_create_source(session, org.id, "fluxgate-docs", "Fluxgate docs")
         files = read_markdown_files(CONTENT_DIR / "fluxgate")
         await ingest_files(session, FakeEmbedder(), LocalBlobStore(blob_dir), source, files)
-        version = await upsert_live_agent(session, org.id, "sdr", config)
-        agent = await session.get_one(Agent, version.agent_id)
+        agent, _version = await seed_agent(session, org.id, "sdr", config)
         await session.commit()
         return SeededOrg(org.id, slug, agent.id, "sdr", source.id)
 
@@ -104,7 +104,10 @@ def chat_client(migrated_db: None) -> ChatClientFactory:
 
     @asynccontextmanager
     async def make(
-        model: ScriptedModel, catalog: Catalog | None = None, jobs: RecordingQueue | None = None
+        model: ScriptedModel,
+        catalog: Catalog | None = None,
+        jobs: RecordingQueue | None = None,
+        tracer: Tracer | None = None,
     ) -> AsyncIterator[AsyncClient]:
         runtime = TurnRuntime(
             catalog=catalog or build_catalog(),
@@ -112,6 +115,7 @@ def chat_client(migrated_db: None) -> ChatClientFactory:
             embedder=FakeEmbedder(),
             model_factory=model.factory(),
             jobs=jobs or RecordingQueue(),
+            tracer=tracer,
         )
         transport = ASGITransport(app=create_app(runtime=runtime, staff_verifier=local_verifier()))
         async with AsyncClient(transport=transport, base_url="http://test") as http:

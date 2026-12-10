@@ -1,12 +1,17 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from founding.core.identity import PrincipalKind
 from founding.harness.config import AgentConfig
 from founding.harness.deps import TurnDeps
 
 Precondition = Callable[[TurnDeps], str | None]
+SandboxRecords = list[dict[str, Any]]
+RecordReader = Callable[[AsyncSession, UUID, str], Awaitable[SandboxRecords]]
 
 
 @dataclass(frozen=True)
@@ -40,6 +45,7 @@ class Catalog:
     tools: dict[str, ToolSpec] = field(default_factory=dict)
     skills: dict[str, SkillSpec] = field(default_factory=dict)
     models: dict[str, ModelSpec] = field(default_factory=dict)
+    record_readers: dict[str, RecordReader] = field(default_factory=dict)
 
     def add_tool(self, spec: ToolSpec) -> None:
         self._check_new(spec.id, self.tools)
@@ -52,6 +58,10 @@ class Catalog:
     def add_model(self, spec: ModelSpec) -> None:
         self._check_new(spec.id, self.models)
         self.models[spec.id] = spec
+
+    def add_record_reader(self, kind: str, reader: RecordReader) -> None:
+        self._check_new(kind, self.record_readers)
+        self.record_readers[kind] = reader
 
     def validate_config(self, config: AgentConfig) -> list[str]:
         errors: list[str] = []

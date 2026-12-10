@@ -80,3 +80,7 @@ export function Centered({ children }: { children: ReactNode }) {
 export const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : null);
 
 export const label = (value: string | null) => (value ? value.replaceAll("_", " ") : null);
+
+export const ms = (value: number | null) => (value === null ? "–" : `${(value / 1000).toFixed(1)} s`);
+
+export const pct = (value: number | null) => (value === null ? "–" : `${(value * 100).toFixed(0)}%`);
