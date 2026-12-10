@@ -7,3 +7,4 @@
 **/var
 .git
 .env
+**/dist
