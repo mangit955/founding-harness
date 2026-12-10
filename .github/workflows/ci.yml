@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: founding
+          POSTGRES_PASSWORD: founding
+          POSTGRES_DB: founding
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U founding" --health-interval 2s --health-retries 30
+    env:
+      DATABASE_URL: postgresql+psycopg://founding:founding@localhost:5432/founding
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: Type check
+        run: uv run mypy src tests
+      - name: Layer rules (api -> apps -> harness -> core)
+        run: uv run lint-imports
+      - name: Tests
+        run: uv run pytest -q
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cp .env.example .env
+      - name: Start stack and wait for health checks
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - run: curl --fail --silent localhost:8000/readyz
+      - if: failure()
+        run: docker compose logs
