@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from founding.core.db import Base, OrgScoped, TimestampMixin, get_in_org
+from founding.harness.catalog import SandboxRecords
 from founding.harness.conversations import LIVE_SCOPE, Conversation
+from founding.harness.monitoring import ReleaseWindow, in_window, live_conversations_of
 
 NextAction = Literal["book_demo", "send_pricing", "route_to_support", "nurture"]
 CommercialIntent = Literal["low", "medium", "high"]
@@ -187,3 +189,47 @@ async def unsummarized_leads(
         )
     )
     return [(org_id, lead_id) for org_id, lead_id in rows]
+
+
+async def sandbox_leads(session: AsyncSession, org_id: UUID, scope: str) -> SandboxRecords:
+    leads = await session.scalars(select(Lead).where(Lead.org_id == org_id, Lead.scope == scope))
+    return [
+        {"email": lead.email, **{field: getattr(lead, field) for field in REQUIREMENT_FIELDS}}
+        for lead in leads
+    ]
+
+
+async def sandbox_escalations(session: AsyncSession, org_id: UUID, scope: str) -> SandboxRecords:
+    rows = await session.scalars(
+        select(Escalation).where(Escalation.org_id == org_id, Escalation.scope == scope)
+    )
+    return [{"reason": row.reason, "status": row.status} for row in rows]
+
+
+async def release_counts(
+    session: AsyncSession, org_id: UUID, window: ReleaseWindow
+) -> tuple[int, int]:
+    version_id = window.release.version_id
+    leads = await session.scalar(
+        select(func.count())
+        .select_from(Lead)
+        .join(Conversation, Conversation.id == Lead.conversation_id)
+        .where(
+            Lead.org_id == org_id,
+            Lead.scope == LIVE_SCOPE,
+            live_conversations_of(org_id, version_id),
+            in_window(Lead.created_at, window.starts_at, window.ends_at),
+        )
+    )
+    escalations = await session.scalar(
+        select(func.count())
+        .select_from(Escalation)
+        .join(Conversation, Conversation.id == Escalation.conversation_id)
+        .where(
+            Escalation.org_id == org_id,
+            Escalation.scope == LIVE_SCOPE,
+            live_conversations_of(org_id, version_id),
+            in_window(Escalation.created_at, window.starts_at, window.ends_at),
+        )
+    )
+    return leads or 0, escalations or 0

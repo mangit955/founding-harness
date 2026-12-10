@@ -19,7 +19,7 @@ from founding.core.knowledge.service import (
 )
 from founding.core.settings import get_settings
 from founding.core.storage import LocalBlobStore
-from founding.harness.agents import Agent, list_agents, list_versions
+from founding.harness.agents import list_agents
 from founding.harness.context import ConsentStatus, Role
 from founding.harness.conversations import (
     Channel,
@@ -55,18 +55,6 @@ class AgentSummaryOut(BaseModel):
     slug: str
     name: str
     live_version: int | None
-
-
-class VersionOut(FromRow):
-    number: int
-    config_hash: str
-    created_at: datetime
-
-
-class AgentOut(AgentSummaryOut):
-    draft_revision: int
-    draft_config: dict[str, object]
-    versions: list[VersionOut]
 
 
 class KnowledgeSourceSummaryOut(BaseModel):
@@ -146,22 +134,6 @@ async def get_agents(principal: ViewerDep, session: SessionDep) -> list[AgentSum
         AgentSummaryOut(id=agent.id, slug=agent.slug, name=agent.name, live_version=live)
         for agent, live in await list_agents(session, principal.org_id)
     ]
-
-
-@router.get("/agents/{agent_id}")
-async def get_agent(agent_id: UUID, principal: ViewerDep, session: SessionDep) -> AgentOut:
-    agent = await get_in_org(session, Agent, principal.org_id, agent_id)
-    versions = await list_versions(session, agent)
-    live = next((v.number for v in versions if v.id == agent.live_version_id), None)
-    return AgentOut(
-        id=agent.id,
-        slug=agent.slug,
-        name=agent.name,
-        live_version=live,
-        draft_revision=agent.draft_revision,
-        draft_config=agent.draft_config,
-        versions=[VersionOut.model_validate(v) for v in versions],
-    )
 
 
 @router.get("/knowledge-sources")

@@ -1,8 +1,10 @@
 import hashlib
 import json
+from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Integer, String, UniqueConstraint, func, select
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
@@ -10,6 +12,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 from founding.core.db import Base, OrgScoped, TimestampMixin
 from founding.core.identity import Org
 from founding.harness.config import AgentConfig
+
+VersionStatus = Literal["candidate", "passed", "failed", "approved"]
+ReleaseAction = Literal["publish", "rollback"]
+SEED_ACTOR = "seed"
 
 
 class Agent(OrgScoped, TimestampMixin, Base):
@@ -33,9 +39,29 @@ class AgentVersion(OrgScoped, TimestampMixin, Base):
     number: Mapped[int] = mapped_column(Integer)
     config: Mapped[dict[str, object]] = mapped_column(JSONB)
     config_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[VersionStatus] = mapped_column(
+        String(16), default="candidate", server_default="candidate"
+    )
+    submitted_by: Mapped[str | None] = mapped_column(String(200))
+    approved_by: Mapped[str | None] = mapped_column(String(200))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    export_blob_key: Mapped[str | None] = mapped_column(String(300))
 
     def agent_config(self) -> AgentConfig:
         return AgentConfig.model_validate(self.config)
+
+
+class Release(OrgScoped, Base):
+    __tablename__ = "releases"
+
+    agent_id: Mapped[UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[UUID] = mapped_column(ForeignKey("agent_versions.id", ondelete="CASCADE"))
+    action: Mapped[ReleaseAction] = mapped_column(String(16))
+    actor: Mapped[str] = mapped_column(String(200))
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
 
 
 def config_hash(config: AgentConfig) -> str:
@@ -64,7 +90,9 @@ async def get_or_create_agent(
     return agent
 
 
-async def freeze_version(session: AsyncSession, agent: Agent, config: AgentConfig) -> AgentVersion:
+async def freeze_version(
+    session: AsyncSession, agent: Agent, config: AgentConfig, submitted_by: str | None = None
+) -> AgentVersion:
     last_number = await session.scalar(
         select(func.max(AgentVersion.number)).where(AgentVersion.agent_id == agent.id)
     )
@@ -74,26 +102,39 @@ async def freeze_version(session: AsyncSession, agent: Agent, config: AgentConfi
         number=(last_number or 0) + 1,
         config=config.model_dump(mode="json"),
         config_hash=config_hash(config),
+        submitted_by=submitted_by,
     )
     session.add(version)
     await session.flush()
     return version
 
 
-async def upsert_live_agent(
+async def seed_agent(
     session: AsyncSession, org_id: UUID, slug: str, config: AgentConfig
-) -> AgentVersion:
+) -> tuple[Agent, AgentVersion | None]:
     agent = await get_or_create_agent(session, org_id, slug, config)
     if agent.live_version_id is not None:
-        live = await session.get_one(AgentVersion, agent.live_version_id)
-        if live.config_hash == config_hash(config):
-            return live
-
-    version = await freeze_version(session, agent, config)
+        agent.draft_config = config.model_dump(mode="json")
+        return agent, None
+    version = await freeze_version(session, agent, config, submitted_by=SEED_ACTOR)
+    version.status = "approved"
+    version.approved_by = SEED_ACTOR
+    version.approved_at = datetime.now(UTC)
     agent.name = config.name
     agent.draft_config = config.model_dump(mode="json")
     agent.live_version_id = version.id
-    return version
+    session.add(
+        Release(
+            org_id=org_id,
+            agent_id=agent.id,
+            version_id=version.id,
+            action="publish",
+            actor=SEED_ACTOR,
+            reason="initial Version from the seed content",
+        )
+    )
+    await session.flush()
+    return agent, version
 
 
 async def list_agents(session: AsyncSession, org_id: UUID) -> list[tuple[Agent, int | None]]:

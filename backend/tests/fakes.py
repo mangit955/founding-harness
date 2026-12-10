@@ -53,11 +53,13 @@ ModelFunction = Callable[[list[ModelMessage], AgentInfo], ModelResponse]
 class ScriptedModel:
     def __init__(self, function: ModelFunction, delay: float = 0) -> None:
         self.calls = 0
+        self.prompts: list[str] = []
         self.delay = delay
         self._function = function
 
     async def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         self.calls += 1
+        self.prompts.extend(user_prompts(messages)[-1:])
         if self.delay:
             await asyncio.sleep(self.delay)
         return self._function(messages, info)

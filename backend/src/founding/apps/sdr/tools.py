@@ -10,6 +10,8 @@ from founding.apps.sdr.leads import (
     REQUIREMENTS_KEY,
     RequirementField,
     record_escalation,
+    sandbox_escalations,
+    sandbox_leads,
     upsert_lead,
 )
 from founding.apps.sdr.summary import defer_summary
@@ -205,3 +207,5 @@ def register_sdr(catalog: Catalog) -> None:
     )
     catalog.add_skill(LEAD_QUALIFICATION)
     catalog.add_skill(ESCALATION)
+    catalog.add_record_reader("leads", sandbox_leads)
+    catalog.add_record_reader("escalations", sandbox_escalations)

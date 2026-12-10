@@ -30,6 +30,11 @@ class AgentConfig(BaseModel):
     knowledge_sources: list[str] = Field(default_factory=list, description="Knowledge Source slugs")
     intents: list[str] = Field(default_factory=list)
     policy: ExecutionPolicy = Field(default_factory=ExecutionPolicy)
+    eval_dataset: str | None = Field(
+        default=None,
+        pattern=r"^[a-z0-9-]+$",
+        description="Name of the Eval Dataset in content/evals",
+    )
 
 
 def load_agent_config(path: Path) -> AgentConfig:

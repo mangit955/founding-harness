@@ -70,6 +70,7 @@ class Turn(OrgScoped, Base):
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     error_code: Mapped[str | None] = mapped_column(String(64))
+    trace_id: Mapped[str | None] = mapped_column(String(64))
 
 
 class Message(OrgScoped, TimestampMixin, Base):
@@ -122,7 +123,11 @@ async def start_live_conversation(session: AsyncSession, principal: Principal) -
 
 
 async def start_conversation(
-    session: AsyncSession, principal: Principal, version_id: UUID, channel: Channel = "live"
+    session: AsyncSession,
+    principal: Principal,
+    version_id: UUID,
+    channel: Channel = "live",
+    scope: str = LIVE_SCOPE,
 ) -> Conversation:
     assert principal.agent_id is not None
     conversation = Conversation(
@@ -130,6 +135,7 @@ async def start_conversation(
         agent_id=principal.agent_id,
         version_id=version_id,
         channel=channel,
+        scope=scope,
         visitor_id=principal.subject,
     )
     session.add(conversation)
@@ -183,7 +189,7 @@ async def list_conversations(session: AsyncSession, org_id: UUID) -> list[Conver
     return list(
         await session.scalars(
             select(Conversation)
-            .where(Conversation.org_id == org_id)
+            .where(Conversation.org_id == org_id, Conversation.scope == LIVE_SCOPE)
             .order_by(Conversation.created_at.desc())
             .limit(RECENT_CONVERSATIONS)
         )
