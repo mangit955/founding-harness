@@ -57,12 +57,22 @@ def read_seed_orgs(content: Path) -> list[tuple[UUID, str, str]]:
     return [(UUID(org["id"]), org["slug"], org["name"]) for org in raw]
 
 
+SEED_SOURCES = [("fluxgate", "fluxgate-docs", "fluxgate"), ("fluxgate", "handbook", "handbook")]
+SEED_AGENTS = [
+    ("fluxgate", "sdr", "fluxgate-sdr.yaml"),
+    ("fluxgate", "employee", "fluxgate-employee.yaml"),
+]
+
+
 async def seed() -> None:
     content = get_settings().content_dir
-    config = load_agent_config(content / "agents" / "fluxgate-sdr.yaml")
-    errors = build_catalog().validate_config(config)
-    if errors:
-        raise SystemExit("invalid agent config: " + "; ".join(errors))
+    configs = []
+    for org_slug, agent_slug, filename in SEED_AGENTS:
+        config = load_agent_config(content / "agents" / filename)
+        errors = build_catalog().validate_config(config)
+        if errors:
+            raise SystemExit(f"invalid agent config {filename}: " + "; ".join(errors))
+        configs.append((org_slug, agent_slug, config))
 
     orgs = read_seed_orgs(content)
     async with get_sessionmaker()() as session:
@@ -74,16 +84,19 @@ async def seed() -> None:
                     f"{error}; reset the database with `docker compose down -v`"
                 ) from error
         await session.commit()
-    await ingest("fluxgate", "fluxgate-docs", content / "fluxgate")
+    for org_slug, source_slug, directory in SEED_SOURCES:
+        await ingest(org_slug, source_slug, content / directory)
 
-    fluxgate_id = next(org_id for org_id, slug, _name in orgs if slug == "fluxgate")
-    async with get_sessionmaker()() as session:
-        _agent, version = await seed_agent(session, fluxgate_id, "sdr", config)
-        await session.commit()
-    if version is None:
-        print("fluxgate/sdr: Draft updated from content; `founding release fluxgate sdr` ships it")
-    else:
-        print(f"fluxgate/sdr: live version {version.number}")
+    org_ids = {slug: org_id for org_id, slug, _name in orgs}
+    for org_slug, agent_slug, config in configs:
+        async with get_sessionmaker()() as session:
+            _agent, version = await seed_agent(session, org_ids[org_slug], agent_slug, config)
+            await session.commit()
+        name = f"{org_slug}/{agent_slug}"
+        if version is None:
+            print(f"{name}: Draft updated from content; `founding release {org_slug} {agent_slug}`")
+        else:
+            print(f"{name}: live version {version.number}")
 
 
 async def _find_agent(org_slug: str, agent_slug: str) -> Agent:
@@ -182,7 +195,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="founding")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("migrate", help="apply database migrations")
-    sub.add_parser("seed", help="load the demo Orgs, Fluxgate docs and agent")
+    sub.add_parser("seed", help="load the demo Orgs, their documents and Agents")
     sub.add_parser("worker", help="run background jobs such as lead summaries")
     sub.add_parser("worker-alive", help="exit non-zero unless a worker sent a heartbeat recently")
     eval_parser = sub.add_parser("eval", help="run an Agent's Eval Dataset against a Version")
