@@ -9,7 +9,7 @@ from founding.apps.sdr.leads import Escalation, Lead
 from founding.apps.sdr.summary import SUMMARIZE_TASK, summary_lock
 from founding.core.db import get_sessionmaker
 from founding.harness.consent import CONSENT_TEXT
-from founding.harness.context import CONSENT_EVENT
+from founding.harness.context import CONSENT_EVENT, CONSENT_PROMPT
 from founding.harness.conversations import Conversation, ToolCall
 from tests.conftest import ChatClientFactory, SeededOrg, sdr_config, seed_org, start_chat
 from tests.fakes import RecordingQueue, ScriptedModel, user_prompts
@@ -82,6 +82,8 @@ async def test_save_lead_without_a_consent_click_is_refused_even_when_the_model_
     assert turn["status"] == "completed"
     assert await calls_of(turn["turn_id"]) == [("save_lead", "denied")]
     assert await leads_of(fluxgate) == []
+    assert turn["reply"]["requests_consent"] is True
+    assert turn["reply"]["content"] == f"{CONFIRM['message']} {CONSENT_PROMPT}"
 
 
 async def test_a_lead_is_saved_only_after_the_click_with_only_the_facts_the_visitor_stated(
@@ -197,6 +199,8 @@ async def test_declining_consent_keeps_support_going_and_saves_nothing(
             select(ToolCall.detail).where(ToolCall.turn_id == UUID(answered["turn_id"]))
         )
     assert refusal is not None and "declined" in refusal and "Never say" in refusal
+    assert answered["reply"]["requests_consent"] is False
+    assert CONSENT_PROMPT not in answered["reply"]["content"]
 
 
 async def test_the_consent_click_reaches_the_model_as_a_visitor_event_in_order(

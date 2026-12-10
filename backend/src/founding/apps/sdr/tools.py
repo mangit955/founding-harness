@@ -103,9 +103,11 @@ async def save_lead(ctx: RunContext[TurnDeps]) -> str:
             )
         if conversation.consent_status != "given" or conversation.consent_email is None:
             raise ToolRefused(
-                "The Visitor has not given consent through the consent form, so no lead is "
-                "saved and nobody will follow up yet. Never say that anyone will contact them. "
-                "If follow-up is appropriate, set requests_consent to true and ask."
+                "The Visitor has not used the consent form, so no lead is saved and nobody will "
+                "follow up. Agreeing in a chat message is not consent. Never say that anyone will "
+                "contact them. Reply with requests_consent = true and ask them to share their "
+                "email in the consent form shown in the chat.",
+                needs_consent=True,
             )
         lead_id, revision = await upsert_lead(session, conversation)
         await session.commit()
@@ -148,6 +150,9 @@ LEAD_QUALIFICATION = SkillSpec(
         "requests_consent = true and no document search, and ask in one sentence whether a "
         "solutions engineer may follow up by email. The chat shows a consent form that collects "
         "the email, so never ask the Visitor to type their email.\n"
+        "If the Visitor agrees in a chat message, that is not consent yet: reply with "
+        "requests_consent = true and ask them to share their email in the consent form, and do "
+        "not say anyone will contact them.\n"
         "Call save_lead only when the conversation state says consent was given; then confirm "
         "that a solutions engineer will be in touch. When consent was declined, never call "
         "save_lead, never say anyone will contact them, do not ask again, and answer the "

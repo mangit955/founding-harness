@@ -27,6 +27,7 @@ from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
 from founding.harness.context import (
     CONSENT_EVENT,
+    CONSENT_PROMPT,
     Role,
     build_instructions,
     describe_state,
@@ -116,6 +117,8 @@ class TurnRuntime:
         reply, usage, error_code = await self._run_model(
             deps, started.history, text, started.conversation_state
         )
+        if deps.needs_consent and error_code is None:
+            reply = _asking_for_consent(reply)
         latency_ms = int((time.perf_counter() - clock) * 1000)
         status: FinishedTurnStatus = "failed" if error_code else "completed"
         await self._finish(deps, reply, usage, status, error_code, latency_ms)
@@ -347,6 +350,13 @@ async def _new_turn(
         )
     )
     return turn
+
+
+def _asking_for_consent(reply: AgentReply) -> AgentReply:
+    message = (
+        reply.message if CONSENT_PROMPT in reply.message else f"{reply.message} {CONSENT_PROMPT}"
+    )
+    return reply.model_copy(update={"message": message, "requests_consent": True})
 
 
 async def _history(

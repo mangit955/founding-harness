@@ -37,6 +37,8 @@ CONSENT_STATE: dict[ConsentStatus | None, str] = {
 }
 
 
+CONSENT_PROMPT = "To have someone follow up, please share your email in the form below."
+
 CONSENT_EVENT: dict[ConsentStatus, str] = {
     "given": "(consent form) I agree to be contacted by email.",
     "declined": "(consent form) I decline to be contacted. Please don't contact me.",

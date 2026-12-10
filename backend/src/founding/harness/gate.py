@@ -50,6 +50,7 @@ class ToolGate(WrapperToolset[TurnDeps]):
         except ModelRetry:
             raise
         except ToolRefused as refusal:
+            ctx.deps.needs_consent = ctx.deps.needs_consent or refusal.needs_consent
             _record(ctx.deps, name, tool_args, "denied", str(refusal), started)
             log.warning("tool_refused", tool=name, reason=str(refusal))
             return ToolDenied(str(refusal))

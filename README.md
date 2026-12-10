@@ -71,7 +71,7 @@ Keycloak authenticates; the API authorizes. Tokens carry a role (`admin`, `analy
 
 ### SDR journey and background jobs
 
-The Fluxgate Assistant answers from the docs with citations. When a Visitor asks for a demo, it asks up to two qualifying questions (fewer if the Visitor already answered), then requests consent. The chat shows a consent card that collects the email. Only after that click can `save_lead` store a Lead. The model never sees the email, and nothing it says can create a Lead without the stored click ([ADR 5](docs/adr/0005-consent-is-a-stored-ui-action.md)). If the Visitor declines, support carries on and nothing is saved.
+The Fluxgate Assistant answers from the docs with citations. When a Visitor asks for a demo, it is told to ask up to two qualifying questions (current systems and timeline) before requesting consent; with `gemini-2.5-flash-lite` it sometimes skips straight to the consent request. The chat shows a consent card that collects the email. Only after that click can `save_lead` store a Lead. The model never sees the email, and nothing it says can create a Lead without the stored click ([ADR 5](docs/adr/0005-consent-is-a-stored-ui-action.md)). If the Visitor declines, support carries on and nothing is saved.
 
 Once a Lead is saved, the `worker` service writes its summary, commercial intent and next action (`book_demo`, `send_pricing`, `route_to_support` or `nurture`) in a Procrastinate job on the same Postgres ([ADR 2](docs/adr/0002-postgres-job-queue.md)). Admins and Analysts review Conversations, Leads and Escalations in `/admin`. Only Admins can resolve an Escalation.
 

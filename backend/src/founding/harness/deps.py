@@ -17,7 +17,9 @@ ToolCallStatus = Literal["ok", "denied", "error"]
 
 
 class ToolRefused(Exception):
-    pass
+    def __init__(self, reason: str, *, needs_consent: bool = False) -> None:
+        super().__init__(reason)
+        self.needs_consent = needs_consent
 
 
 @dataclass
@@ -42,3 +44,4 @@ class TurnDeps:
     retrieved: dict[str, RetrievedChunk] = field(default_factory=dict)
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
     retrieval_failed: bool = False
+    needs_consent: bool = False
