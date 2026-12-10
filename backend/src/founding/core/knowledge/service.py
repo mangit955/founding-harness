@@ -7,7 +7,7 @@ import hashlib
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from founding.core.knowledge.chunking import document_title, split_markdown
@@ -136,6 +136,10 @@ async def search(
     if not source_slugs:
         return []
     query_vector = await embedder.embed_query(query)
+    # The vector index finds near chunks first and filters by Org and source after. Iterative
+    # scan keeps searching until `limit` chunks pass the filter (pgvector 0.8+), so a busy
+    # neighbouring Org can't push this Org's chunks out of the results.
+    await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
     distance = Chunk.embedding.cosine_distance(query_vector)
     rows = await session.execute(
         select(Chunk, Document.title, distance.label("distance"))
