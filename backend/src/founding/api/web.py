@@ -18,7 +18,7 @@ def mount_web(app: FastAPI, web_dir: Path) -> bool:
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
     app.add_api_route("/", page, include_in_schema=False)
-    app.add_api_route("/admin", page, include_in_schema=False)
     for prefix in PAGE_PREFIXES:
+        app.add_api_route(f"/{prefix}", page, include_in_schema=False)
         app.add_api_route(f"/{prefix}/{{rest:path}}", page, include_in_schema=False)
     return True

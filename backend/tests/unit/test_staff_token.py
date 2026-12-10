@@ -86,6 +86,13 @@ def test_a_visitor_token_is_not_a_staff_token() -> None:
         local_verifier().verify(issue_visitor_token(ORG, uuid4()))
 
 
+@pytest.mark.parametrize("realm_access", [None, "admin", ["admin"], {"roles": "admin"}])
+def test_a_malformed_role_claim_is_denied(realm_access: object) -> None:
+    token = staff_token("admin", ORG, realm_access=realm_access)
+    with pytest.raises(AccessDenied):
+        local_verifier().verify(token)
+
+
 def test_a_valid_token_without_a_founding_role_is_denied() -> None:
     with pytest.raises(AccessDenied):
         local_verifier().verify(staff_token(["offline_access"], ORG))

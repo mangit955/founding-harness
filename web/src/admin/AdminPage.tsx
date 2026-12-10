@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "../api/http";
 import {
@@ -184,5 +184,15 @@ export function AdminCallback() {
       .catch((reason: unknown) => setError(failure(reason)));
   }, [navigate]);
 
-  return <Centered>{error ? <span role="alert">{error}</span> : "Signing in…"}</Centered>;
+  if (!error) return <Centered>Signing in…</Centered>;
+  return (
+    <Centered>
+      <p role="alert" className="text-red-700">
+        {error}
+      </p>
+      <Link to="/admin" className="mt-4 inline-block text-indigo-600 underline">
+        Back to sign-in
+      </Link>
+    </Centered>
+  );
 }

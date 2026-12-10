@@ -113,7 +113,7 @@ async def test_an_analyst_cannot_write(http: AsyncClient, ours: Tenant) -> None:
     path = f"/org/knowledge-sources/{ours.org.source_id}/documents"
     response = await http.put(path, json=_documents("pricing.md"), headers=as_("analyst", ours))
     assert response.status_code == 403
-    assert response.json() == {"detail": "a analyst may not ingest_knowledge"}
+    assert response.json() == {"detail": "the analyst role lacks the ingest_knowledge permission"}
     source = await http.get(
         f"/org/knowledge-sources/{ours.org.source_id}", headers=as_("analyst", ours)
     )
@@ -143,6 +143,17 @@ async def test_writing_into_another_org_is_not_found_and_changes_nothing(
         f"/org/knowledge-sources/{theirs.org.source_id}", headers=as_(kind, theirs)
     )
     assert source.json()["document_count"] > 1
+
+
+async def test_an_empty_document_list_is_rejected_rather_than_emptying_the_source(
+    http: AsyncClient, ours: Tenant
+) -> None:
+    response = await http.put(
+        f"/org/knowledge-sources/{ours.org.source_id}/documents",
+        json={"documents": []},
+        headers=as_("admin", ours),
+    )
+    assert response.status_code == 422
 
 
 @pytest.mark.parametrize("path", ["../escape.md", "notes.txt", ".hidden.md"])

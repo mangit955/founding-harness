@@ -7,8 +7,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from founding.api.deps import KnowledgeIngesterDep, RuntimeDep, ViewerDep
-from founding.core.db import NotFound, get_in_org, session_scope
-from founding.core.identity import PERMISSIONS, Org, Permission, PrincipalKind
+from founding.core.db import get_in_org, session_scope
+from founding.core.identity import PERMISSIONS, Permission, PrincipalKind, get_org
 from founding.core.knowledge.models import KnowledgeSource
 from founding.core.knowledge.service import (
     IngestStats,
@@ -19,6 +19,7 @@ from founding.core.knowledge.service import (
 from founding.core.settings import get_settings
 from founding.core.storage import LocalBlobStore
 from founding.harness.agents import Agent, list_agents, list_versions
+from founding.harness.context import Role
 from founding.harness.conversations import (
     Channel,
     Conversation,
@@ -90,7 +91,7 @@ class DocumentIn(BaseModel):
 
 
 class DocumentsIn(BaseModel):
-    documents: list[DocumentIn] = Field(max_length=MAX_DOCUMENTS)
+    documents: list[DocumentIn] = Field(min_length=1, max_length=MAX_DOCUMENTS)
 
 
 class ConversationSummaryOut(BaseModel):
@@ -101,7 +102,7 @@ class ConversationSummaryOut(BaseModel):
 
 
 class ConversationMessageOut(BaseModel):
-    role: str
+    role: Role
     content: str
     citations: list[str]
     intent: str | None
@@ -124,9 +125,7 @@ class ConversationOut(ConversationSummaryOut):
 
 @router.get("/me")
 async def me(principal: ViewerDep, session: SessionDep) -> MeOut:
-    org = await session.get(Org, principal.org_id)
-    if org is None:
-        raise NotFound("Org")
+    org = await get_org(session, principal.org_id)
     return MeOut(
         name=principal.name,
         kind=principal.kind,

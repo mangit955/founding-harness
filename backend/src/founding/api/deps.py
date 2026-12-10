@@ -5,7 +5,6 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from founding.core.identity import (
-    AccessDenied,
     IdentityProviderUnavailable,
     InvalidToken,
     Permission,
@@ -39,8 +38,6 @@ def staff_principal(request: Request, credentials: BearerDep) -> Principal:
         return verifier.verify(credentials.credentials)
     except InvalidToken as error:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid token", _CHALLENGE) from error
-    except AccessDenied as error:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from error
     except IdentityProviderUnavailable as error:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "the identity provider is unreachable"
@@ -54,7 +51,8 @@ def require(permission: Permission) -> Callable[[Principal], Principal]:
     def check(principal: StaffDep) -> Principal:
         if not principal.can(permission):
             raise HTTPException(
-                status.HTTP_403_FORBIDDEN, f"a {principal.kind} may not {permission}"
+                status.HTTP_403_FORBIDDEN,
+                f"the {principal.kind} role lacks the {permission} permission",
             )
         return principal
 

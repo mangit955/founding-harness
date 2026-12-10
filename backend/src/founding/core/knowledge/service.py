@@ -52,7 +52,11 @@ async def ingest_files(
 ) -> IngestStats:
     existing = {
         doc.path: doc
-        for doc in await session.scalars(select(Document).where(Document.source_id == source.id))
+        for doc in await session.scalars(
+            select(Document).where(
+                Document.org_id == source.org_id, Document.source_id == source.id
+            )
+        )
     }
     added = updated = unchanged = 0
 
@@ -73,7 +77,9 @@ async def ingest_files(
             session.add(doc)
             added += 1
         else:
-            await session.execute(delete(Chunk).where(Chunk.document_id == doc.id))
+            await session.execute(
+                delete(Chunk).where(Chunk.org_id == source.org_id, Chunk.document_id == doc.id)
+            )
             updated += 1
         doc.title = title
         doc.content_hash = content_hash

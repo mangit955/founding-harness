@@ -9,7 +9,7 @@ from sqlalchemy import String, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from founding.core.db import Base, IdMixin, TimestampMixin
+from founding.core.db import Base, IdMixin, NotFound, TimestampMixin
 from founding.core.settings import get_settings
 
 StaffKind = Literal["admin", "service", "analyst"]
@@ -34,6 +34,13 @@ class Org(IdMixin, TimestampMixin, Base):
 
 async def find_org(session: AsyncSession, slug: str) -> Org | None:
     return await session.scalar(select(Org).where(Org.slug == slug))
+
+
+async def get_org(session: AsyncSession, org_id: UUID) -> Org:
+    org = await session.get(Org, org_id)
+    if org is None:
+        raise NotFound("Org")
+    return org
 
 
 class OrgIdMismatch(Exception):
@@ -108,7 +115,9 @@ class StaffTokenVerifier:
             raise IdentityProviderUnavailable(str(error)) from error
         except (jwt.PyJWTError, ValueError) as error:
             raise InvalidToken(str(error)) from error
-        kind = staff_kind(claims.get("realm_access", {}).get("roles"))
+        realm_access = claims.get("realm_access")
+        roles = realm_access.get("roles") if isinstance(realm_access, dict) else None
+        kind = staff_kind(roles)
         if kind is None:
             raise AccessDenied("the token carries no Admin, Analyst or Service role")
         name = claims.get("preferred_username") or claims.get("azp") or claims["sub"]
