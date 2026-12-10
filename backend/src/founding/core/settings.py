@@ -40,6 +40,21 @@ class Settings(BaseSettings):
     visitor_token_secret: SecretStr = SecretStr(DEV_VISITOR_SECRET)
     visitor_token_ttl_minutes: int = 120
 
+    oidc_issuer: str = Field(
+        default="http://localhost:8080/realms/founding",
+        description="Issuer of staff tokens, as the browser sees it.",
+    )
+    oidc_jwks_url: str | None = Field(
+        default=None,
+        description="Where the API fetches signing keys. Defaults to the issuer's certs endpoint.",
+    )
+    oidc_audience: str = "founding-api"
+    oidc_web_client_id: str = "founding-web"
+
+    @property
+    def signing_keys_url(self) -> str:
+        return self.oidc_jwks_url or f"{self.oidc_issuer}/protocol/openid-connect/certs"
+
     @model_validator(mode="after")
     def _no_placeholder_secrets_in_production(self) -> "Settings":
         secret = self.visitor_token_secret.get_secret_value()

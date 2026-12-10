@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Route, Routes } from "react-router";
 
+import { AdminCallback, AdminPage } from "./admin/AdminPage";
 import { ChatPage } from "./chat/ChatPage";
 import "./index.css";
 
@@ -14,6 +15,9 @@ function Home() {
       </p>
       <Link className="mt-4 inline-block text-indigo-600 underline" to="/chat/fluxgate/sdr">
         Open the Fluxgate demo assistant
+      </Link>
+      <Link className="mt-2 block text-indigo-600 underline" to="/admin">
+        Admin sign-in
       </Link>
     </main>
   );
@@ -29,6 +33,8 @@ createRoot(document.getElementById("root")!).render(
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/chat/:org/:agent" element={<ChatPage />} />
+        <Route path="/admin" element={<AdminPage />} />
+        <Route path="/admin/callback" element={<AdminCallback />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </BrowserRouter>

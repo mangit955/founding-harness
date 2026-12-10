@@ -2,7 +2,7 @@ import hashlib
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from founding.core.knowledge.chunking import document_title, split_markdown
@@ -52,7 +52,11 @@ async def ingest_files(
 ) -> IngestStats:
     existing = {
         doc.path: doc
-        for doc in await session.scalars(select(Document).where(Document.source_id == source.id))
+        for doc in await session.scalars(
+            select(Document).where(
+                Document.org_id == source.org_id, Document.source_id == source.id
+            )
+        )
     }
     added = updated = unchanged = 0
 
@@ -73,7 +77,9 @@ async def ingest_files(
             session.add(doc)
             added += 1
         else:
-            await session.execute(delete(Chunk).where(Chunk.document_id == doc.id))
+            await session.execute(
+                delete(Chunk).where(Chunk.org_id == source.org_id, Chunk.document_id == doc.id)
+            )
             updated += 1
         doc.title = title
         doc.content_hash = content_hash
@@ -167,3 +173,24 @@ async def describe_refs(session: AsyncSession, org_id: UUID, refs: list[str]) ->
 
 async def _keep_scanning_until_limit_rows_pass_the_org_filter(session: AsyncSession) -> None:
     await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
+
+
+async def list_sources(session: AsyncSession, org_id: UUID) -> list[tuple[KnowledgeSource, int]]:
+    rows = await session.execute(
+        select(KnowledgeSource, func.count(Document.id))
+        .outerjoin(Document, Document.source_id == KnowledgeSource.id)
+        .where(KnowledgeSource.org_id == org_id)
+        .group_by(KnowledgeSource.id)
+        .order_by(KnowledgeSource.slug)
+    )
+    return [(source, count) for source, count in rows]
+
+
+async def list_documents(session: AsyncSession, source: KnowledgeSource) -> list[Document]:
+    return list(
+        await session.scalars(
+            select(Document)
+            .where(Document.org_id == source.org_id, Document.source_id == source.id)
+            .order_by(Document.path)
+        )
+    )

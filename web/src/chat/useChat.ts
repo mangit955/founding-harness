@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, type Message, NO_RESPONSE, publicApi } from "../api/public";
+import { ApiError, NO_RESPONSE } from "../api/http";
+import { type Message, publicApi } from "../api/public";
 
 type Session = { token: string; conversationId: string; agentName: string };
 

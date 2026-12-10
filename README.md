@@ -16,6 +16,26 @@ curl localhost:8000/readyz   # {"status":"ok"}
 
 Then open the Fluxgate assistant at http://localhost:8000/chat/fluxgate/sdr (set `OPENROUTER_API_KEY` in `.env` for real replies).
 
+Staff sign in at http://localhost:8000/admin through Keycloak (http://localhost:8080). The realm in [`deploy/keycloak/realm.json`](deploy/keycloak/realm.json) seeds two Orgs, Fluxgate and Quillstone, each with:
+
+| Account | Kind | Signs in with |
+|---|---|---|
+| `<org>-admin` | Admin | browser, password `FOUNDING_DEMO_PASSWORD` from `.env` |
+| `<org>-analyst` | Analyst (read-only) | browser, password `FOUNDING_DEMO_PASSWORD` from `.env` |
+| `<org>-service` | Service Identity | client credentials, secret `<ORG>_SERVICE_SECRET` from `.env` |
+
+A Service Identity gets a token and calls the API like this:
+
+```bash
+set -a; . ./.env; set +a
+TOKEN=$(curl -s -d grant_type=client_credentials -d client_id=fluxgate-service \
+  --data-urlencode client_secret=$FLUXGATE_SERVICE_SECRET \
+  localhost:8080/realms/founding/protocol/openid-connect/token | jq -r .access_token)
+curl -s -H "Authorization: Bearer $TOKEN" localhost:8000/org/me
+```
+
+Upgrading a stack that was started before identity existed: the seeded Org ids are now fixed so Keycloak tokens can name them, and `founding seed` stops if Fluxgate already exists with another id. Reset the local data once with `docker compose down -v`.
+
 ## Development
 
 Requirements: [uv](https://docs.astral.sh/uv/), Docker, Node 24.
@@ -38,6 +58,20 @@ Domain vocabulary is defined in [CONTEXT.md](CONTEXT.md).
 | `DATABASE_URL` | Used by the CLI and tests outside Docker. Compose sets its own value for containers. |
 | `OPENROUTER_API_KEY` | Chat inference ([get a key](https://openrouter.ai/settings/keys)). Without it, chat replies with a fallback message and the Turn is recorded as failed (`inference_not_configured`). |
 | `VISITOR_TOKEN_SECRET` | Signs Visitor tokens. Any long random string, e.g. `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Required when `ENVIRONMENT=production`. |
+| `OIDC_ISSUER` | Issuer of staff tokens as the browser sees it. The API container fetches signing keys over the compose network (`OIDC_JWKS_URL`, set in `compose.yaml`). |
+| `KEYCLOAK_ADMIN_PASSWORD` | Keycloak's own console (`admin` at http://localhost:8080). |
+| `FOUNDING_DEMO_PASSWORD` | Password of the seeded Admin and Analyst accounts. Keycloak reads it at realm import; no app code reads it. |
+| `FLUXGATE_SERVICE_SECRET`, `QUILLSTONE_SERVICE_SECRET` | Client secrets of the two Service Identities. Keycloak reads them at realm import; no app code reads them. |
+
+Replace every `change-me` value before exposing the stack beyond your machine.
+
+### Identity
+
+Keycloak authenticates; the API authorizes. Tokens carry a role (`admin`, `analyst`, `service`) and an `org_id` claim, and every query is filtered by the caller's Org, so another Org's data answers 404 and a missing permission answers 403. Visitors never touch Keycloak: the API signs their tokens itself. The reasoning is in [ADR 3](docs/adr/0003-keycloak-authentication-app-authorization.md).
+
+### Footprint
+
+Measured with `docker stats` on Docker 29.8 (macOS, 8 GB VM), idle, across four runs of the stack on 2026-12-10: Keycloak 666–842 MiB (its JVM heap is not capped, so it varies by run), API 246–253 MiB, Postgres 33–52 MiB.
 
 ### No comments in code
 

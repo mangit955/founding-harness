@@ -36,7 +36,9 @@ async def client(built: Path) -> AsyncIterator[AsyncClient]:
         yield http
 
 
-@pytest.mark.parametrize("path", ["/", "/chat/fluxgate/sdr", "/chat/a/b/c"])
+@pytest.mark.parametrize(
+    "path", ["/", "/chat/fluxgate/sdr", "/chat/a/b/c", "/admin", "/admin/callback"]
+)
 async def test_page_routes_return_the_app(client: AsyncClient, path: str) -> None:
     response = await client.get(path)
     assert response.status_code == 200

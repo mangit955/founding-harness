@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-PAGE_PREFIXES = ("chat",)
+PAGE_PREFIXES = ("chat", "admin")
 
 
 def mount_web(app: FastAPI, web_dir: Path) -> bool:
@@ -19,5 +19,6 @@ def mount_web(app: FastAPI, web_dir: Path) -> bool:
 
     app.add_api_route("/", page, include_in_schema=False)
     for prefix in PAGE_PREFIXES:
+        app.add_api_route(f"/{prefix}", page, include_in_schema=False)
         app.add_api_route(f"/{prefix}/{{rest:path}}", page, include_in_schema=False)
     return True

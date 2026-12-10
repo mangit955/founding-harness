@@ -7,6 +7,7 @@ export default defineConfig({
   server: {
     proxy: {
       "/public": "http://localhost:8000",
+      "/org": "http://localhost:8000",
       "/healthz": "http://localhost:8000",
     },
   },

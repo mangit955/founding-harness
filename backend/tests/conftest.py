@@ -14,6 +14,7 @@ from sqlalchemy.engine import make_url
 from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
 from tests.fakes import FakeEmbedder, ScriptedModel
+from tests.staff_tokens import local_verifier
 
 BASE_URL = os.environ.get(
     "DATABASE_URL", "postgresql+psycopg://founding:founding@localhost:5432/founding"
@@ -43,7 +44,7 @@ def migrated_db() -> Iterator[None]:
 async def client(migrated_db: None) -> AsyncIterator[AsyncClient]:
     from founding.api.main import create_app
 
-    transport = ASGITransport(app=create_app())
+    transport = ASGITransport(app=create_app(staff_verifier=local_verifier()))
     async with AsyncClient(transport=transport, base_url="http://test") as http:
         yield http
 
@@ -57,6 +58,7 @@ class SeededOrg:
     org_slug: str
     agent_id: UUID
     agent_slug: str
+    source_id: UUID
 
 
 async def seed_org(config: AgentConfig, blob_dir: Path) -> SeededOrg:
@@ -76,7 +78,7 @@ async def seed_org(config: AgentConfig, blob_dir: Path) -> SeededOrg:
         version = await upsert_live_agent(session, org.id, "sdr", config)
         agent = await session.get_one(Agent, version.agent_id)
         await session.commit()
-        return SeededOrg(org.id, slug, agent.id, "sdr")
+        return SeededOrg(org.id, slug, agent.id, "sdr", source.id)
 
 
 def sdr_config(**changes: object) -> AgentConfig:
@@ -110,7 +112,7 @@ def chat_client(migrated_db: None) -> ChatClientFactory:
             embedder=FakeEmbedder(),
             model_factory=model.factory(),
         )
-        transport = ASGITransport(app=create_app(runtime=runtime))
+        transport = ASGITransport(app=create_app(runtime=runtime, staff_verifier=local_verifier()))
         async with AsyncClient(transport=transport, base_url="http://test") as http:
             yield http
 
