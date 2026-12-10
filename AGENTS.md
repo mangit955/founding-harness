@@ -41,5 +41,7 @@ No comments of any kind in code, tests, config or migrations: no `#` comments, n
 - Domain words come from `CONTEXT.md` (Org, Agent, Version, Turn, Visitor, Catalog, ...). Use them in names, routes and copy.
 - Commits use the user's git identity and carry no `Co-Authored-By` or other AI trailer.
 - Every query that touches tenant data filters by `org_id`.
+- Staff routes declare `require("<permission>")` from `api/deps.py`; permissions live in `core.identity.PERMISSIONS`. Tenant tables inherit `OrgScoped`; fetch one row with `get_in_org` so another Org's row is a 404.
+- Tests sign staff tokens with `tests/staff_tokens.py`; `make check` never needs Keycloak. Realm changes go in `deploy/keycloak/realm.json` with secrets as `${ENV}` placeholders.
 - Status columns are typed `Literal` aliases (`TurnStatus`, `Channel`, `Role`, `ToolCallStatus`); extend the alias, not a bare `str`.
 - Spending beyond OpenRouter usage needs the user's approval.

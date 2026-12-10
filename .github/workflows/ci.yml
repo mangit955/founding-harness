@@ -72,5 +72,21 @@ jobs:
       - run: curl --fail --silent localhost:8000/readyz
       - name: The API serves the chat page
         run: curl --fail --silent localhost:8000/chat/fluxgate/sdr | grep -q '<div id="root">'
+      - name: A Service Identity gets a Keycloak token that works for its own Org only
+        run: |
+          set -a; . ./.env; set +a
+          token() {
+            curl --fail --silent -d grant_type=client_credentials -d "client_id=$1" \
+              --data-urlencode "client_secret=$2" \
+              localhost:8080/realms/founding/protocol/openid-connect/token | jq -r .access_token
+          }
+          flux=$(token fluxgate-service "$FLUXGATE_SERVICE_SECRET")
+          quill=$(token quillstone-service "$QUILLSTONE_SERVICE_SECRET")
+          curl --fail --silent -H "Authorization: Bearer $flux" localhost:8000/org/me | jq -e '.org.slug == "fluxgate" and .kind == "service"'
+          agent=$(curl --fail --silent -H "Authorization: Bearer $flux" localhost:8000/org/agents | jq -r '.[0].id')
+          test "$(curl --silent -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $quill" localhost:8000/org/agents/$agent)" = 404
+          test "$(curl --silent -o /dev/null -w '%{http_code}' localhost:8000/org/agents)" = 401
+      - name: The admin sign-in page is served
+        run: curl --fail --silent localhost:8000/admin | grep -q '<div id="root">'
       - if: failure()
         run: docker compose logs
