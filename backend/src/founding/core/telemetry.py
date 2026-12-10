@@ -7,9 +7,18 @@ import structlog
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _PHONE = re.compile(r"(?<![\w-])\+?\d[\d\s().-]{7,}\d(?![\w-])")
+MIN_SECRET_CHARS = 12
+_secrets: set[str] = set()
+
+
+def register_secrets(values: list[str]) -> None:
+    _secrets.update(value for value in values if len(value) >= MIN_SECRET_CHARS)
 
 
 def redact(text: str) -> str:
+    for secret in _secrets:
+        if secret in text:
+            text = text.replace(secret, "[secret]")
     return _PHONE.sub("[phone]", _EMAIL.sub("[email]", text))
 
 
@@ -29,7 +38,8 @@ def _redact_processor(
     return {k: redact_values(v) for k, v in event_dict.items()}
 
 
-def configure_logging(level: str = "INFO") -> None:
+def configure_logging(level: str = "INFO", secrets: list[str] | None = None) -> None:
+    register_secrets(secrets or [])
     logging.basicConfig(format="%(message)s", level=level)
     structlog.configure(
         processors=[

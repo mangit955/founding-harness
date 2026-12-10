@@ -8,6 +8,7 @@ dependencies = [
     "email-validator>=2.2",
     "fastapi>=0.166.0",
     "fastembed>=0.9.1",
+    "langfuse>=5.3",
     "pgvector>=0.5.1",
     "procrastinate[psycopg]==3.12.0",
     "psycopg[binary]>=3.3.10",
