@@ -4,7 +4,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
-from founding.api.routers import agents, health, org, public_chat, sdr
+from founding.api.routers import agents, health, org, public_chat, sdr, studio
 from founding.api.web import mount_web
 from founding.apps import build_catalog, build_jobs
 from founding.core.db import NotFound, get_sessionmaker
@@ -69,6 +69,7 @@ def create_app(
     app.include_router(org.router)
     app.include_router(agents.router)
     app.include_router(sdr.router)
+    app.include_router(studio.router)
     if not mount_web(app, settings.web_dir):
         log.info("web_app_not_built", web_dir=str(settings.web_dir))
     return app

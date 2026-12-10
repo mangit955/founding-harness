@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from founding.api.deps import RuntimeDep, SessionDep, VisitorDep
-from founding.core.identity import issue_visitor_token
+from founding.core.identity import Principal, issue_visitor_token
 from founding.core.knowledge.service import CitedSource, describe_refs
 from founding.core.settings import get_settings
 from founding.harness.agents import find_live_agent
@@ -25,7 +25,7 @@ from founding.harness.conversations import (
     start_live_conversation,
 )
 from founding.harness.reply import AgentReply
-from founding.harness.runtime import TurnInProgress, TurnRejected
+from founding.harness.runtime import TurnInProgress, TurnRejected, TurnRuntime
 
 router = APIRouter(prefix="/public", tags=["public chat"])
 
@@ -153,13 +153,12 @@ async def get_messages(
     return out
 
 
-@router.post("/conversations/{conversation_id}/messages")
-async def send_message(
+async def answer(
+    runtime: TurnRuntime,
+    session: AsyncSession,
+    principal: Principal,
     conversation_id: UUID,
     body: SendMessageIn,
-    principal: VisitorDep,
-    runtime: RuntimeDep,
-    session: SessionDep,
 ) -> TurnOut:
     try:
         result = await runtime.run_turn(
@@ -182,20 +181,8 @@ async def send_message(
     return TurnOut(turn_id=result.turn_id, status=result.status, reply=reply)
 
 
-@router.get("/conversations/{conversation_id}/consent")
-async def get_consent(
-    conversation_id: UUID, principal: VisitorDep, session: SessionDep
-) -> ConsentOut:
-    try:
-        conversation = await get_own_conversation(session, principal, conversation_id)
-    except ConversationNotFound as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found") from error
-    return ConsentOut(status=conversation.consent_status, text=CONSENT_TEXT)
-
-
-@router.post("/conversations/{conversation_id}/consent")
-async def give_or_decline_consent(
-    conversation_id: UUID, body: ConsentIn, principal: VisitorDep, session: SessionDep
+async def decide_consent(
+    session: AsyncSession, principal: Principal, conversation_id: UUID, body: ConsentIn
 ) -> ConsentOut:
     try:
         conversation = await record_consent(
@@ -213,3 +200,32 @@ async def give_or_decline_consent(
         ) from error
     await session.commit()
     return ConsentOut(status=conversation.consent_status, text=CONSENT_TEXT)
+
+
+@router.post("/conversations/{conversation_id}/messages")
+async def send_message(
+    conversation_id: UUID,
+    body: SendMessageIn,
+    principal: VisitorDep,
+    runtime: RuntimeDep,
+    session: SessionDep,
+) -> TurnOut:
+    return await answer(runtime, session, principal, conversation_id, body)
+
+
+@router.get("/conversations/{conversation_id}/consent")
+async def get_consent(
+    conversation_id: UUID, principal: VisitorDep, session: SessionDep
+) -> ConsentOut:
+    try:
+        conversation = await get_own_conversation(session, principal, conversation_id)
+    except ConversationNotFound as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found") from error
+    return ConsentOut(status=conversation.consent_status, text=CONSENT_TEXT)
+
+
+@router.post("/conversations/{conversation_id}/consent")
+async def give_or_decline_consent(
+    conversation_id: UUID, body: ConsentIn, principal: VisitorDep, session: SessionDep
+) -> ConsentOut:
+    return await decide_consent(session, principal, conversation_id, body)

@@ -67,6 +67,10 @@ def dataset_path(content_dir: Path, name: str) -> Path:
     return content_dir / "evals" / f"{name}.yaml"
 
 
+def dataset_names(content_dir: Path) -> list[str]:
+    return sorted(path.stem for path in (content_dir / "evals").glob("*.yaml"))
+
+
 def load_dataset(content_dir: Path, name: str) -> EvalDataset:
     path = dataset_path(content_dir, name)
     if not path.is_file():

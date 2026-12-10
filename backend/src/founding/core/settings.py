@@ -24,6 +24,10 @@ class Settings(BaseSettings):
 
     openrouter_api_key: SecretStr | None = None
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    builder_model: str = Field(
+        default="google/gemini-2.5-flash-lite",
+        description="The model the Studio builder proposes Draft edits with.",
+    )
 
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None

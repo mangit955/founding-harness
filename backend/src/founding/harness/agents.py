@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
@@ -88,6 +89,34 @@ async def get_or_create_agent(
         )
         session.add(agent)
         await session.flush()
+    return agent
+
+
+SLUG_MAX_LENGTH = 48
+_NOT_SLUG = re.compile(r"[^a-z0-9]+")
+
+
+def slug_for(name: str) -> str:
+    return _NOT_SLUG.sub("-", name.lower()).strip("-")[:SLUG_MAX_LENGTH].strip("-") or "agent"
+
+
+async def create_draft_agent(session: AsyncSession, org_id: UUID, config: AgentConfig) -> Agent:
+    base = slug_for(config.name)
+    taken = set(
+        await session.scalars(
+            select(Agent.slug).where(Agent.org_id == org_id, Agent.slug.startswith(base))
+        )
+    )
+    slug = next(
+        candidate
+        for candidate in (base if n == 1 else f"{base}-{n}" for n in range(1, len(taken) + 2))
+        if candidate not in taken
+    )
+    agent = Agent(
+        org_id=org_id, slug=slug, name=config.name, draft_config=config.model_dump(mode="json")
+    )
+    session.add(agent)
+    await session.flush()
     return agent
 
 
