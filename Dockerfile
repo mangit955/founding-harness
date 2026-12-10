@@ -1,0 +1,16 @@
+# syntax=docker/dockerfile:1
+FROM python:3.12-slim AS runtime
+
+COPY --from=ghcr.io/astral-sh/uv:0.12.5 /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv PATH="/opt/venv/bin:$PATH"
+
+WORKDIR /app
+# Dependencies first (cached layer), then the project itself. --frozen fails if uv.lock is stale.
+COPY backend/pyproject.toml backend/uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+COPY backend/ ./
+RUN uv sync --frozen --no-dev
+
+RUN useradd --create-home app && mkdir -p /data/blobs && chown app /data/blobs
+USER app
+EXPOSE 8000

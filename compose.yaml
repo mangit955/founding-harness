@@ -1,0 +1,53 @@
+# Local and demo deployment. `docker compose up --wait` starts everything and waits for health checks.
+name: founding
+
+x-app: &app
+  build: .
+  image: ghcr.io/mangit955/founding-harness:${FOUNDING_VERSION:-dev}
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://founding:founding@postgres:5432/founding
+    BLOB_DIR: /data/blobs
+  volumes:
+    - blobs:/data/blobs
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: founding
+      POSTGRES_PASSWORD: founding
+      POSTGRES_DB: founding
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U founding -d founding"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # One-shot: applies migrations, then exits. api starts only after it succeeds.
+  migrate:
+    <<: *app
+    command: ["founding", "migrate"]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    command: ["uvicorn", "founding.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["8000:8000"]
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:
+  blobs:
