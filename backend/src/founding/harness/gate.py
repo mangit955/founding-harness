@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pydantic_ai import ModelRetry, RunContext, Tool, ToolDenied
+from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, ToolsetTool, WrapperToolset
 from pydantic_core import to_jsonable_python
 
@@ -66,6 +67,21 @@ def build_toolset(catalog: Catalog, tool_ids: list[str]) -> AbstractToolset[Turn
     specs = [catalog.tools[tool_id] for tool_id in tool_ids]
     tools = [Tool(spec.function, name=spec.id, description=spec.description) for spec in specs]
     return ToolGate(FunctionToolset(tools), catalog=catalog)
+
+
+def deny_calls_outside_the_version(
+    catalog: Catalog, deps: TurnDeps, messages: list[ModelMessage]
+) -> None:
+    for message in messages:
+        if not isinstance(message, ModelResponse):
+            continue
+        for part in message.tool_calls:
+            name = part.tool_name
+            if name not in catalog.tools or name in deps.config.tools:
+                continue
+            reason = denial_reason(catalog, name, deps)
+            _record(deps, name, part.args_as_dict(), "denied", reason, time.perf_counter())
+            log.warning("tool_denied", tool=name, reason=reason)
 
 
 def _record(

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai import Agent, ModelRetry, RunContext, capture_run_messages
 from pydantic_ai.exceptions import (
     ModelAPIError,
     UnexpectedModelBehavior,
@@ -49,7 +49,7 @@ from founding.harness.conversations import (
     reply_from_message,
 )
 from founding.harness.deps import KnowledgeSearch, TurnDeps
-from founding.harness.gate import build_toolset
+from founding.harness.gate import build_toolset, deny_calls_outside_the_version
 from founding.harness.reply import FALLBACK_MESSAGE, AgentReply, Grounding, check_reply
 
 log = get_logger(__name__)
@@ -227,18 +227,22 @@ class TurnRuntime:
                     raise ModelRetry(problem)
                 return reply
 
-            result = await agent.run(
-                text,
-                deps=deps,
-                message_history=history_messages(history),
-                usage_limits=UsageLimits(
-                    request_limit=config.policy.max_model_requests,
-                    tool_calls_limit=config.policy.max_tool_calls,
-                    total_tokens_limit=config.policy.max_total_tokens,
-                ),
-                timeout=config.policy.turn_timeout_s,
-                model_settings={"temperature": 0.2},
-            )
+            with capture_run_messages() as messages:
+                try:
+                    result = await agent.run(
+                        text,
+                        deps=deps,
+                        message_history=history_messages(history),
+                        usage_limits=UsageLimits(
+                            request_limit=config.policy.max_model_requests,
+                            tool_calls_limit=config.policy.max_tool_calls,
+                            total_tokens_limit=config.policy.max_total_tokens,
+                        ),
+                        timeout=config.policy.turn_timeout_s,
+                        model_settings={"temperature": 0.2},
+                    )
+                finally:
+                    deny_calls_outside_the_version(self.catalog, deps, messages)
             return result.output, result.usage, None
         except Exception as error:
             error_code = failure_code(error)

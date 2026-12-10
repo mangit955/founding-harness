@@ -293,4 +293,4 @@ async def test_sdr_tools_are_absent_from_an_agent_that_does_not_list_them(
         headers, conversation_id = await start_chat(http, org)
         turn = await say(http, headers, conversation_id, "escalate", "m1")
 
-    assert await calls_of(turn["turn_id"]) == []
+    assert await calls_of(turn["turn_id"]) == [("escalate_to_human", "denied")]

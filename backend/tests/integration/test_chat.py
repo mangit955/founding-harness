@@ -171,7 +171,8 @@ async def test_a_tool_outside_the_version_never_runs(
         response = await send(http, headers, conversation_id, "Save me as a lead", "m1")
 
     assert response.json()["status"] == "completed"
-    assert await load_tool_calls(response.json()["turn_id"]) == []
+    calls = await load_tool_calls(response.json()["turn_id"])
+    assert [(c.tool, c.status) for c in calls] == [("save_lead", "denied")]
     assert any("Unknown tool name: 'save_lead'" in text for text in told), told
 
 
