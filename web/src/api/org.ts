@@ -159,7 +159,7 @@ export type VersionRow = {
   latest_run: EvalRun | null;
 };
 
-export type AgentConfig = Record<string, unknown> & { instructions: string };
+export type AgentConfig = Record<string, unknown> & { instructions: string; policy: Record<string, number> };
 
 export type AgentDetail = AgentSummary & {
   draft_revision: number;

@@ -109,15 +109,23 @@ const secondary = `${button} border border-slate-300 bg-white text-slate-700 hov
 function DraftEditor({ agent, onChange }: { agent: AgentDetail; onChange: () => void }) {
   const { token, me } = useAdminSession();
   const [instructions, setInstructions] = useState(agent.draft_config.instructions);
+  const [policy, setPolicy] = useState(agent.draft_config.policy);
   const { error, busy, run } = useAction(onChange);
   const canEdit = me.permissions.includes("edit_agents");
   const canRelease = me.permissions.includes("release_agents");
-  const changed = instructions !== agent.draft_config.instructions;
+  const changed =
+    instructions !== agent.draft_config.instructions ||
+    JSON.stringify(policy) !== JSON.stringify(agent.draft_config.policy);
 
-  useEffect(() => setInstructions(agent.draft_config.instructions), [agent.draft_config.instructions]);
+  useEffect(() => {
+    setInstructions(agent.draft_config.instructions);
+    setPolicy(agent.draft_config.policy);
+  }, [agent.draft_config]);
 
   const save = () =>
-    run(() => releaseApi.saveDraft(token, agent.id, agent.draft_revision, { ...agent.draft_config, instructions }));
+    run(() =>
+      releaseApi.saveDraft(token, agent.id, agent.draft_revision, { ...agent.draft_config, instructions, policy }),
+    );
   const submit = () => run(() => releaseApi.submit(token, agent.id));
 
   return (
@@ -138,6 +146,22 @@ function DraftEditor({ agent, onChange }: { agent: AgentDetail; onChange: () => 
           rows={7}
           className="w-full rounded-md border border-slate-300 p-2 font-mono text-sm"
         />
+        <p className="text-sm text-slate-600">Execution Policy</p>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {Object.entries(policy).map(([key, value]) => (
+            <label key={key} className="flex flex-col text-xs text-slate-500">
+              {key.replaceAll("_", " ")}
+              <input
+                name={key}
+                type="number"
+                value={value}
+                readOnly={!canEdit}
+                onChange={(event) => setPolicy({ ...policy, [key]: Number(event.target.value) })}
+                className="mt-1 rounded-md border border-slate-300 px-2 py-1 text-sm text-slate-900"
+              />
+            </label>
+          ))}
+        </div>
         <div className="flex gap-2">
           {canEdit && (
             <button type="button" className={secondary} disabled={busy || !changed} onClick={() => void save()}>
