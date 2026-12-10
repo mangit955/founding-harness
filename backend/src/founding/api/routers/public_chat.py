@@ -15,13 +15,16 @@ from founding.api.deps import RuntimeDep, VisitorDep
 from founding.core.db import session_scope
 from founding.core.identity import issue_visitor_token
 from founding.core.knowledge.service import CitedSource, describe_refs
-from founding.harness.agents import Agent, find_live_agent
+from founding.harness.agents import find_live_agent
 from founding.harness.conversations import (
+    AgentNotLive,
     ConversationNotFound,
     get_own_conversation,
     list_messages,
-    start_conversation,
+    reply_from_message,
+    start_live_conversation,
 )
+from founding.harness.reply import AgentReply
 from founding.harness.runtime import TurnInProgress, TurnRejected
 
 router = APIRouter(prefix="/public", tags=["public chat"])
@@ -65,28 +68,50 @@ class TurnOut(BaseModel):
     reply: MessageOut
 
 
-def _citations(cited: list[CitedSource]) -> list[CitationOut]:
-    return [CitationOut(ref=c.ref, title=c.document_title, heading=c.heading) for c in cited]
+def _message_out(
+    role: str, content: str, reply: AgentReply | None, cited: dict[str, CitedSource]
+) -> MessageOut:
+    """A Message for the client. `cited` holds titles for refs; user messages have no reply."""
+    if reply is None:
+        return MessageOut(role=role, content=content)
+    citations = [
+        CitationOut(ref=ref, title=cited[ref].document_title, heading=cited[ref].heading)
+        for ref in reply.citations
+        if ref in cited
+    ]
+    return MessageOut(
+        role=role,
+        content=content,
+        citations=citations,
+        intent=reply.intent,
+        grounding=reply.grounding.value,
+        requests_consent=reply.requests_consent,
+    )
+
+
+async def _cited_sources(
+    session: AsyncSession, org_id: UUID, refs: list[str]
+) -> dict[str, CitedSource]:
+    return {source.ref: source for source in await describe_refs(session, org_id, refs)}
 
 
 @router.post("/orgs/{org_slug}/agents/{agent_slug}/visitor-token")
 async def create_visitor_token(
     org_slug: str, agent_slug: str, session: SessionDep
 ) -> VisitorTokenOut:
-    found = await find_live_agent(session, org_slug, agent_slug)
-    if found is None:
+    agent = await find_live_agent(session, org_slug, agent_slug)
+    if agent is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "agent not found")
-    agent, _version = found
     token = issue_visitor_token(agent.org_id, agent.id)
     return VisitorTokenOut(token=token, agent_name=agent.name)
 
 
 @router.post("/conversations", status_code=status.HTTP_201_CREATED)
 async def create_conversation(principal: VisitorDep, session: SessionDep) -> ConversationOut:
-    agent = await session.get(Agent, principal.agent_id)
-    if agent is None or agent.org_id != principal.org_id or agent.live_version_id is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "agent not found")
-    conversation = await start_conversation(session, principal, agent.live_version_id)
+    try:
+        conversation = await start_live_conversation(session, principal)
+    except AgentNotLive as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "agent not found") from error
     await session.commit()
     return ConversationOut(id=conversation.id)
 
@@ -99,19 +124,14 @@ async def get_messages(
         conversation = await get_own_conversation(session, principal, conversation_id)
     except ConversationNotFound as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found") from error
+    messages = await list_messages(session, conversation)
+    # One lookup for every citation in the Conversation, not one per message.
+    all_refs = [ref for message in messages for ref in message.citations]
+    cited = await _cited_sources(session, principal.org_id, all_refs)
     out = []
-    for message in await list_messages(session, conversation):
-        cited = await describe_refs(session, principal.org_id, message.citations)
-        out.append(
-            MessageOut(
-                role=message.role,
-                content=message.content,
-                citations=_citations(cited),
-                intent=message.intent,
-                grounding=message.grounding,
-                requests_consent=message.requests_consent,
-            )
-        )
+    for message in messages:
+        reply = reply_from_message(message) if message.role == "assistant" else None
+        out.append(_message_out(message.role, message.content, reply, cited))
     return out
 
 
@@ -139,17 +159,6 @@ async def send_message(
             status.HTTP_422_UNPROCESSABLE_CONTENT, {"code": error.code, "message": str(error)}
         ) from error
 
-    reply = result.reply
-    cited = await describe_refs(session, principal.org_id, reply.citations)
-    return TurnOut(
-        turn_id=result.turn_id,
-        status=result.status,
-        reply=MessageOut(
-            role="assistant",
-            content=reply.message,
-            citations=_citations(cited),
-            intent=reply.intent,
-            grounding=reply.grounding.value,
-            requests_consent=reply.requests_consent,
-        ),
-    )
+    cited = await _cited_sources(session, principal.org_id, result.reply.citations)
+    reply = _message_out("assistant", result.reply.message, result.reply, cited)
+    return TurnOut(turn_id=result.turn_id, status=result.status, reply=reply)

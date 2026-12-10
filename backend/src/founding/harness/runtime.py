@@ -44,6 +44,7 @@ from founding.harness.conversations import (
     Turn,
     get_own_conversation,
     messages_in_order,
+    reply_from_message,
 )
 from founding.harness.deps import KnowledgeSearch, TurnDeps
 from founding.harness.gate import build_toolset
@@ -117,8 +118,8 @@ class TurnRuntime:
         clock = time.perf_counter()
         reply, usage, error_code = await self._run_model(deps, started.history, text)
         latency_ms = int((time.perf_counter() - clock) * 1000)
-        await self._finish(deps, reply, usage, error_code, latency_ms)
         status = "failed" if error_code else "completed"
+        await self._finish(deps, reply, usage, status, error_code, latency_ms)
         log.info("turn_finished", turn_id=str(deps.turn_id), status=status, error=error_code)
         return TurnResult(turn_id=deps.turn_id, status=status, reply=reply)
 
@@ -240,12 +241,13 @@ class TurnRuntime:
         deps: TurnDeps,
         reply: AgentReply,
         usage: RunUsage | None,
+        status: str,
         error_code: str | None,
         latency_ms: int,
     ) -> None:
         async with self.sessions() as session:
             turn = await session.get_one(Turn, deps.turn_id)
-            turn.status = "failed" if error_code else "completed"
+            turn.status = status
             turn.error_code = error_code
             turn.finished_at = datetime.now(UTC)
             turn.latency_ms = latency_ms
@@ -387,11 +389,4 @@ async def _stored_result(session: AsyncSession, turn: Turn) -> TurnResult:
         select(Message).where(Message.turn_id == turn.id, Message.role == "assistant")
     )
     assert message is not None, "a finished Turn always has an assistant message"
-    reply = AgentReply(
-        message=message.content,
-        citations=message.citations,
-        intent=message.intent,
-        grounding=Grounding(message.grounding or Grounding.NOT_APPLICABLE),
-        requests_consent=message.requests_consent,
-    )
-    return TurnResult(turn_id=turn.id, status=turn.status, reply=reply)
+    return TurnResult(turn_id=turn.id, status=turn.status, reply=reply_from_message(message))

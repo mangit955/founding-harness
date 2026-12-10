@@ -68,8 +68,9 @@ class SeededOrg:
 
 async def seed_org(config: AgentConfig, blob_dir: Path) -> SeededOrg:
     """A fresh Org (random slug) with the Fluxgate docs and one Agent. Uses FakeEmbedder."""
-    from founding.cli import get_or_create_org, read_markdown_files
+    from founding.cli import read_markdown_files
     from founding.core.db import get_sessionmaker
+    from founding.core.identity import get_or_create_org
     from founding.core.knowledge.service import get_or_create_source, ingest_files
     from founding.core.storage import LocalBlobStore
     from founding.harness.agents import Agent, upsert_live_agent

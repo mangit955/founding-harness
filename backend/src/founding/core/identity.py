@@ -9,7 +9,8 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 import jwt
-from sqlalchemy import String
+from sqlalchemy import String, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from founding.core.db import Base, IdMixin, TimestampMixin
@@ -23,6 +24,19 @@ class Org(IdMixin, TimestampMixin, Base):
 
     slug: Mapped[str] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(200))
+
+
+async def find_org(session: AsyncSession, slug: str) -> Org | None:
+    return await session.scalar(select(Org).where(Org.slug == slug))
+
+
+async def get_or_create_org(session: AsyncSession, slug: str, name: str) -> Org:
+    org = await find_org(session, slug)
+    if org is None:
+        org = Org(slug=slug, name=name)
+        session.add(org)
+        await session.flush()
+    return org
 
 
 @dataclass(frozen=True)

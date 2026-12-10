@@ -4,8 +4,8 @@ from pathlib import Path
 
 from sqlalchemy import func, select
 
-from founding.cli import get_or_create_org
 from founding.core.db import get_sessionmaker
+from founding.core.identity import get_or_create_org
 from founding.core.knowledge.models import Chunk
 from founding.core.knowledge.service import get_or_create_source, ingest_files, search
 from founding.core.storage import LocalBlobStore

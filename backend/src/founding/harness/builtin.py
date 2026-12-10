@@ -73,6 +73,7 @@ def register_builtins(catalog: Catalog) -> None:
             function=search_knowledge,
             side_effect=False,
             allowed_principals=frozenset({"visitor", "admin", "analyst", "service"}),
+            needs_knowledge_sources=True,
         )
     )
     catalog.add_skill(GROUNDED_ANSWERING)

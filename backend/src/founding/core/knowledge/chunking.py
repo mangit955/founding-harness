@@ -25,7 +25,7 @@ def document_title(markdown: str, fallback: str) -> str:
 def split_markdown(markdown: str, title: str) -> list[TextChunk]:
     sections: list[tuple[str, list[str]]] = [(title, [])]
     for line in markdown.splitlines():
-        if line.startswith("## ") or line.startswith("### "):
+        if line.startswith(("## ", "### ")):
             sections.append((line.lstrip("#").strip(), []))
         elif line.startswith("# "):
             continue  # the document title, already known

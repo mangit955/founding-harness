@@ -5,7 +5,7 @@ Conversation, so a client that resends the same message gets the stored reply, n
 Messages are always ordered by their Turn (oldest first), then the user's before the Agent's.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -28,6 +28,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from founding.core.db import Base, IdMixin, TimestampMixin
 from founding.core.identity import Principal
+from founding.harness.agents import Agent
+from founding.harness.reply import AgentReply, Grounding
 
 
 class Conversation(IdMixin, TimestampMixin, Base):
@@ -101,6 +103,18 @@ class ConversationNotFound(Exception):
     pass
 
 
+class AgentNotLive(Exception):
+    """The Agent doesn't exist for this Org, or has no Live Version yet."""
+
+
+async def start_live_conversation(session: AsyncSession, principal: Principal) -> Conversation:
+    """A new Conversation with the Visitor's Agent, pinned to its current Live Version."""
+    agent = await session.get(Agent, principal.agent_id)
+    if agent is None or agent.org_id != principal.org_id or agent.live_version_id is None:
+        raise AgentNotLive(str(principal.agent_id))
+    return await start_conversation(session, principal, agent.live_version_id)
+
+
 async def start_conversation(
     session: AsyncSession, principal: Principal, version_id: UUID, channel: str = "live"
 ) -> Conversation:
@@ -154,7 +168,13 @@ async def list_messages(session: AsyncSession, conversation: Conversation) -> li
     return list(await session.scalars(messages_in_order(conversation.id)))
 
 
-async def mark_stale_turns_interrupted(session: AsyncSession, older_than_s: int) -> int:
+# A Turn can't legitimately run longer than this: the policy timeout is at most 120 seconds.
+STALE_TURN_SECONDS = 300
+
+
+async def mark_stale_turns_interrupted(
+    session: AsyncSession, older_than_s: int = STALE_TURN_SECONDS
+) -> int:
     """Turns still 'running' long after any timeout died with a crashed process.
 
     Marking them 'interrupted' lets the client resend the same message and get a fresh Turn.
@@ -163,8 +183,19 @@ async def mark_stale_turns_interrupted(session: AsyncSession, older_than_s: int)
         update(Turn)
         .where(
             Turn.status == "running",
-            Turn.started_at < func.now() - func.make_interval(0, 0, 0, 0, 0, 0, older_than_s),
+            Turn.started_at < func.now() - timedelta(seconds=older_than_s),
         )
         .values(status="interrupted", finished_at=func.now())
     )
     return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+def reply_from_message(message: Message) -> AgentReply:
+    """Rebuild the Agent's reply from its stored assistant Message."""
+    return AgentReply(
+        message=message.content,
+        citations=message.citations,
+        intent=message.intent,
+        grounding=Grounding(message.grounding or Grounding.NOT_APPLICABLE),
+        requests_consent=message.requests_consent,
+    )

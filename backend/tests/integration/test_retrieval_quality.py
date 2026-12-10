@@ -6,8 +6,9 @@ bge-small is good enough for ~12 short docs; this test is the check.
 
 from pathlib import Path
 
-from founding.cli import get_or_create_org, read_markdown_files
+from founding.cli import read_markdown_files
 from founding.core.db import get_sessionmaker
+from founding.core.identity import get_or_create_org
 from founding.core.knowledge.embedding import get_embedder
 from founding.core.knowledge.service import get_or_create_source, ingest_files, search
 from founding.core.storage import LocalBlobStore

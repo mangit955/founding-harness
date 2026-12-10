@@ -11,36 +11,24 @@ import argparse
 import asyncio
 from pathlib import Path
 
-import yaml
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from founding.apps import build_catalog
 from founding.core.db import get_sessionmaker
-from founding.core.identity import Org
+from founding.core.identity import find_org, get_or_create_org
 from founding.core.knowledge.embedding import get_embedder
 from founding.core.knowledge.service import get_or_create_source, ingest_files
 from founding.core.settings import get_settings
 from founding.core.storage import LocalBlobStore
 from founding.harness.agents import upsert_live_agent
-from founding.harness.config import AgentConfig
+from founding.harness.config import load_agent_config
 
 
 def migrate() -> None:
     config = Config()
     config.set_main_option("script_location", "founding:migrations")
     command.upgrade(config, "head")
-
-
-async def get_or_create_org(session: AsyncSession, slug: str, name: str) -> Org:
-    org = await session.scalar(select(Org).where(Org.slug == slug))
-    if org is None:
-        org = Org(slug=slug, name=name)
-        session.add(org)
-        await session.flush()
-    return org
 
 
 def read_markdown_files(directory: Path) -> dict[str, bytes]:
@@ -50,7 +38,7 @@ def read_markdown_files(directory: Path) -> dict[str, bytes]:
 async def ingest(org_slug: str, source_slug: str, directory: Path) -> None:
     settings = get_settings()
     async with get_sessionmaker()() as session:
-        org = await session.scalar(select(Org).where(Org.slug == org_slug))
+        org = await find_org(session, org_slug)
         if org is None:
             raise SystemExit(f"no org called {org_slug}")
         source = await get_or_create_source(session, org.id, source_slug, name=source_slug)
@@ -65,9 +53,7 @@ async def ingest(org_slug: str, source_slug: str, directory: Path) -> None:
 async def seed() -> None:
     """The demo data: Org "fluxgate", Knowledge Source "fluxgate-docs" and Agent "sdr"."""
     content = get_settings().content_dir
-    config = AgentConfig.model_validate(
-        yaml.safe_load((content / "agents" / "fluxgate-sdr.yaml").read_text())
-    )
+    config = load_agent_config(content / "agents" / "fluxgate-sdr.yaml")
     errors = build_catalog().validate_config(config)
     if errors:
         raise SystemExit("invalid agent config: " + "; ".join(errors))

@@ -24,6 +24,7 @@ class ToolSpec:
     side_effect: bool  # True if it changes data (save a lead), False if it only reads
     allowed_principals: frozenset[PrincipalKind]
     precondition: Precondition | None = None
+    needs_knowledge_sources: bool = False  # the Agent must list at least one Knowledge Source
 
 
 @dataclass(frozen=True)
@@ -75,8 +76,10 @@ class Catalog:
             for needed in skill.required_tools:
                 if needed not in config.tools:
                     errors.append(f"skill {skill_id} needs tool {needed}, which is not listed")
-        if "search_knowledge" in config.tools and not config.knowledge_sources:
-            errors.append("search_knowledge needs at least one knowledge source")
+        for tool in config.tools:
+            spec = self.tools.get(tool)
+            if spec is not None and spec.needs_knowledge_sources and not config.knowledge_sources:
+                errors.append(f"{tool} needs at least one knowledge source")
         return errors
 
     @staticmethod

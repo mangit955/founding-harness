@@ -12,15 +12,23 @@ from uuid import UUID
 
 from httpx import AsyncClient
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, UserPromptPart
+from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo
 from sqlalchemy import func, select
 
+from founding.api.main import create_app
 from founding.apps import build_catalog
 from founding.core.db import get_sessionmaker
 from founding.harness.catalog import ToolSpec
-from founding.harness.conversations import Message, ToolCall, Turn, mark_stale_turns_interrupted
+from founding.harness.conversations import (
+    Conversation,
+    Message,
+    ToolCall,
+    Turn,
+    mark_stale_turns_interrupted,
+)
 from founding.harness.reply import FALLBACK_MESSAGE
+from founding.harness.runtime import TurnRuntime
 from tests.conftest import ChatClientFactory, SeededOrg, sdr_config, seed_org, start_chat
 from tests.fakes import (
     FakeEmbedder,
@@ -31,6 +39,7 @@ from tests.fakes import (
     grounded_model,
     retry_prompts,
     tool_returns,
+    user_prompts,
 )
 
 
@@ -87,13 +96,7 @@ async def test_the_conversation_history_is_sent_with_the_next_message(
     seen_prompts: list[list[str]] = []
 
     def run(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        prompts = [
-            str(part.content)
-            for message in messages
-            if isinstance(message, ModelRequest)
-            for part in message.parts
-            if isinstance(part, UserPromptPart)
-        ]
+        prompts = user_prompts(messages)
         seen_prompts.append(prompts)
         return answer(info, message="Hi!", grounding="not_applicable", intent="other")
 
@@ -407,13 +410,9 @@ async def test_two_resends_of_an_interrupted_turn_rerun_it_once(
     model = ScriptedModel(direct_answer, delay=0.3)
     async with chat_client(model) as http:
         headers, conversation_id = await start_chat(http, fluxgate)
-        an_hour_ago = datetime.now(UTC) - timedelta(hours=1)
-        await insert_running_turn(conversation_id, "crashed", started=an_hour_ago)
-        async with get_sessionmaker()() as session:
-            await mark_stale_turns_interrupted(session, older_than_s=300)
-            await session.commit()
+        await insert_interrupted_turn(conversation_id, "crashed")
 
-        question = "How much is Growth?"  # the text insert_running_turn stored
+        question = "How much is Growth?"  # the text insert_interrupted_turn stored
         responses = await asyncio.gather(
             send(http, headers, conversation_id, question, "crashed"),
             send(http, headers, conversation_id, question, "crashed"),
@@ -446,26 +445,14 @@ async def test_a_rerun_turn_sees_only_earlier_turns_and_the_transcript_stays_in_
     seen: list[list[str]] = []
 
     def run(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        seen.append(
-            [
-                str(part.content)
-                for message in messages
-                if isinstance(message, ModelRequest)
-                for part in message.parts
-                if isinstance(part, UserPromptPart)
-            ]
-        )
+        seen.append(user_prompts(messages))
         return answer(
             info, message=f"reply {len(seen)}", grounding="not_applicable", intent="other"
         )
 
     async with chat_client(ScriptedModel(run)) as http:
         headers, conversation_id = await start_chat(http, fluxgate)
-        an_hour_ago = datetime.now(UTC) - timedelta(hours=1)
-        await insert_running_turn(conversation_id, "crashed", started=an_hour_ago)
-        async with get_sessionmaker()() as session:
-            await mark_stale_turns_interrupted(session, older_than_s=300)
-            await session.commit()
+        await insert_interrupted_turn(conversation_id, "crashed")
         await send(http, headers, conversation_id, "A later question", "later")
         await send(http, headers, conversation_id, "How much is Growth?", "crashed")
         transcript = await http.get(
@@ -488,15 +475,7 @@ async def test_history_leaves_out_turns_that_are_still_running(
     seen: list[list[str]] = []
 
     def run(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        seen.append(
-            [
-                str(part.content)
-                for message in messages
-                if isinstance(message, ModelRequest)
-                for part in message.parts
-                if isinstance(part, UserPromptPart)
-            ]
-        )
+        seen.append(user_prompts(messages))
         return direct_answer(messages, info)
 
     async with chat_client(ScriptedModel(run)) as http:
@@ -521,9 +500,6 @@ async def test_reusing_a_message_id_for_different_text_is_rejected(
 async def test_api_startup_marks_stale_running_turns_interrupted(
     chat_client: ChatClientFactory, fluxgate: SeededOrg
 ) -> None:
-    from founding.api.main import create_app
-    from founding.harness.runtime import TurnRuntime
-
     async with chat_client(grounded_model()) as http:
         _headers, conversation_id = await start_chat(http, fluxgate)
     an_hour_ago = datetime.now(UTC) - timedelta(hours=1)
@@ -542,12 +518,20 @@ async def test_api_startup_marks_stale_running_turns_interrupted(
 # --- Helpers ----------------------------------------------------------------------------------
 
 
+async def insert_interrupted_turn(conversation_id: str, client_message_id: str) -> UUID:
+    """A Turn whose process died an hour ago, already marked by the startup sweep."""
+    an_hour_ago = datetime.now(UTC) - timedelta(hours=1)
+    turn_id = await insert_running_turn(conversation_id, client_message_id, started=an_hour_ago)
+    async with get_sessionmaker()() as session:
+        assert await mark_stale_turns_interrupted(session) >= 1
+        await session.commit()
+    return turn_id
+
+
 async def insert_running_turn(
     conversation_id: str, client_message_id: str, started: datetime
 ) -> UUID:
     """Simulate a Turn whose process is still working on it (or died while doing so)."""
-    from founding.harness.conversations import Conversation
-
     async with get_sessionmaker()() as session:
         conversation = await session.get_one(Conversation, UUID(conversation_id))
         turn = Turn(

@@ -8,14 +8,14 @@ own preconditions (consent, in slice 3). Every call it sees, allowed or denied, 
 
 import time
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 from pydantic_ai import ModelRetry, RunContext, Tool, ToolDenied
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, ToolsetTool, WrapperToolset
 
 from founding.core.telemetry import get_logger, redact_values
 from founding.harness.catalog import Catalog
-from founding.harness.deps import ToolCallRecord, TurnDeps
+from founding.harness.deps import ToolCallRecord, ToolCallStatus, TurnDeps
 
 log = get_logger(__name__)
 
@@ -76,7 +76,7 @@ def _record(
     deps: TurnDeps,
     tool: str,
     args: dict[str, Any],
-    status: Literal["ok", "denied", "error"],
+    status: ToolCallStatus,
     detail: str | None,
     started: float,
 ) -> None:

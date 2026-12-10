@@ -4,6 +4,9 @@ The same model is used for the Draft, every frozen Version, the seed files and (
 Checks that need the Catalog (does this Tool exist?) live in `Catalog.validate_config`.
 """
 
+from pathlib import Path
+
+import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -33,3 +36,8 @@ class AgentConfig(BaseModel):
     knowledge_sources: list[str] = Field(default_factory=list, description="Knowledge Source slugs")
     intents: list[str] = Field(default_factory=list)
     policy: ExecutionPolicy = Field(default_factory=ExecutionPolicy)
+
+
+def load_agent_config(path: Path) -> AgentConfig:
+    """Read an AgentConfig from a YAML file, such as content/agents/fluxgate-sdr.yaml."""
+    return AgentConfig.model_validate(yaml.safe_load(path.read_text()))

@@ -17,9 +17,6 @@ from founding.harness.runtime import TurnRuntime
 
 log = get_logger(__name__)
 
-# A Turn can't legitimately run longer than this (the policy timeout is at most 120 s).
-STALE_TURN_SECONDS = 300
-
 
 def create_app(runtime: TurnRuntime | None = None) -> FastAPI:
     """Build the app. Tests pass their own `runtime` (with a fake model) instead of the real one."""
@@ -36,7 +33,7 @@ def create_app(runtime: TurnRuntime | None = None) -> FastAPI:
                 model_factory=build_model,
             )
         async with get_sessionmaker()() as session:
-            interrupted = await mark_stale_turns_interrupted(session, STALE_TURN_SECONDS)
+            interrupted = await mark_stale_turns_interrupted(session)
             await session.commit()
         if interrupted:
             log.warning("stale_turns_interrupted", count=interrupted)

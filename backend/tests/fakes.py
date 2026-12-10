@@ -10,10 +10,12 @@ from typing import Any
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
+    ModelRequestPart,
     ModelResponse,
     RetryPromptPart,
     ToolCallPart,
     ToolReturnPart,
+    UserPromptPart,
 )
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -61,24 +63,27 @@ class ScriptedModel:
         return lambda _model_id: FunctionModel(self)
 
 
-def tool_returns(messages: list[ModelMessage]) -> list[ToolReturnPart]:
+def request_parts(messages: list[ModelMessage]) -> list[ModelRequestPart]:
+    """Every part of every request sent to the model, oldest first."""
     return [
-        part
-        for message in messages
-        if isinstance(message, ModelRequest)
-        for part in message.parts
-        if isinstance(part, ToolReturnPart)
+        part for message in messages if isinstance(message, ModelRequest) for part in message.parts
     ]
+
+
+def tool_returns(messages: list[ModelMessage]) -> list[ToolReturnPart]:
+    """What the Tools returned to the model."""
+    return [part for part in request_parts(messages) if isinstance(part, ToolReturnPart)]
 
 
 def retry_prompts(messages: list[ModelMessage]) -> list[RetryPromptPart]:
     """What PydanticAI sent back to the model when a call or reply was rejected."""
+    return [part for part in request_parts(messages) if isinstance(part, RetryPromptPart)]
+
+
+def user_prompts(messages: list[ModelMessage]) -> list[str]:
+    """The user's messages the model was shown (history first, then the new one)."""
     return [
-        part
-        for message in messages
-        if isinstance(message, ModelRequest)
-        for part in message.parts
-        if isinstance(part, RetryPromptPart)
+        str(part.content) for part in request_parts(messages) if isinstance(part, UserPromptPart)
     ]
 
 
@@ -99,14 +104,12 @@ def answer(info: AgentInfo, **reply: Any) -> ModelResponse:
     return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, reply)])
 
 
-def grounded_model(
-    question_to_query: str = "Growth costs $499 per month billed monthly",
-) -> ScriptedModel:
+def grounded_model() -> ScriptedModel:
     """Searches once, then answers citing the first document it got back."""
 
     def run(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         if not tool_returns(messages):
-            return call("search_knowledge", query=question_to_query)
+            return call("search_knowledge", query="Growth costs $499 per month billed monthly")
         ids = document_ids(messages)
         return answer(
             info,

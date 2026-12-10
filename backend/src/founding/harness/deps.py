@@ -16,11 +16,14 @@ from founding.harness.config import AgentConfig
 KnowledgeSearch = Callable[[str], Awaitable[list[RetrievedChunk]]]
 
 
+ToolCallStatus = Literal["ok", "denied", "error"]
+
+
 @dataclass
 class ToolCallRecord:
     tool: str
     args: dict[str, Any]
-    status: Literal["ok", "denied", "error"]
+    status: ToolCallStatus
     detail: str | None
     latency_ms: int
 

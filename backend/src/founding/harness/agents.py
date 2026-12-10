@@ -54,19 +54,13 @@ def config_hash(config: AgentConfig) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-async def find_live_agent(
-    session: AsyncSession, org_slug: str, agent_slug: str
-) -> tuple[Agent, AgentVersion] | None:
-    """The Agent and its Live Version, or None if either doesn't exist."""
-    row = (
-        await session.execute(
-            select(Agent, AgentVersion)
-            .join(Org, Org.id == Agent.org_id)
-            .join(AgentVersion, AgentVersion.id == Agent.live_version_id)
-            .where(Org.slug == org_slug, Agent.slug == agent_slug)
-        )
-    ).first()
-    return None if row is None else (row[0], row[1])
+async def find_live_agent(session: AsyncSession, org_slug: str, agent_slug: str) -> Agent | None:
+    """The Agent, if it exists and has a Live Version (only those can talk to Visitors)."""
+    return await session.scalar(
+        select(Agent)
+        .join(Org, Org.id == Agent.org_id)
+        .where(Org.slug == org_slug, Agent.slug == agent_slug, Agent.live_version_id.is_not(None))
+    )
 
 
 async def get_or_create_agent(
