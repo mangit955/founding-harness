@@ -110,6 +110,28 @@ async def freeze_version(
     return version
 
 
+async def go_live(
+    session: AsyncSession,
+    agent: Agent,
+    version: AgentVersion,
+    action: ReleaseAction,
+    actor: str,
+    reason: str | None,
+) -> Release:
+    agent.live_version_id = version.id
+    release = Release(
+        org_id=agent.org_id,
+        agent_id=agent.id,
+        version_id=version.id,
+        action=action,
+        actor=actor,
+        reason=reason,
+    )
+    session.add(release)
+    await session.flush()
+    return release
+
+
 def _draft_hash(agent: Agent) -> str | None:
     try:
         return config_hash(AgentConfig.model_validate(agent.draft_config))
@@ -145,18 +167,9 @@ async def seed_agent(
     version.approved_at = datetime.now(UTC)
     agent.name = config.name
     agent.draft_config = config.model_dump(mode="json")
-    agent.live_version_id = version.id
-    session.add(
-        Release(
-            org_id=org_id,
-            agent_id=agent.id,
-            version_id=version.id,
-            action="publish",
-            actor=SEED_ACTOR,
-            reason="initial Version from the seed content",
-        )
+    await go_live(
+        session, agent, version, "publish", SEED_ACTOR, "initial Version from the seed content"
     )
-    await session.flush()
     return agent, version
 
 

@@ -13,9 +13,9 @@ from founding.harness.agents import (
     Agent,
     AgentVersion,
     Release,
-    ReleaseAction,
     config_hash,
     freeze_version,
+    go_live,
 )
 from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
@@ -157,14 +157,23 @@ def _refusal_for_run(version: AgentVersion, run: EvalRun | None) -> ReleaseRefus
     return None
 
 
+async def _require_passing_run(session: AsyncSession, version: AgentVersion) -> None:
+    refusal = _refusal_for_run(version, await latest_run(session, version))
+    if refusal is not None:
+        raise refusal
+
+
+def _refuse_if_live(agent: Agent, version: AgentVersion) -> None:
+    if agent.live_version_id == version.id:
+        raise ReleaseRefused("already_live", f"Version {version.number} is already live.")
+
+
 async def approve(
     session: AsyncSession, agent: Agent, version: AgentVersion, actor: str
 ) -> AgentVersion:
     await _lock_agent(session, agent)
     version = await _lock_version(session, version)
-    refusal = _refusal_for_run(version, await latest_run(session, version))
-    if refusal is not None:
-        raise refusal
+    await _require_passing_run(session, version)
     if version.status != "approved":
         version.status = "approved"
         version.approved_by = actor
@@ -172,54 +181,29 @@ async def approve(
     return version
 
 
-def _release(
-    agent: Agent, version: AgentVersion, action: ReleaseAction, actor: str, reason: str | None
-) -> Release:
-    return Release(
-        org_id=agent.org_id,
-        agent_id=agent.id,
-        version_id=version.id,
-        action=action,
-        actor=actor,
-        reason=reason,
-    )
-
-
 async def publish(
     session: AsyncSession, agent: Agent, version: AgentVersion, actor: str, reason: str | None
 ) -> Release:
     agent = await _lock_agent(session, agent)
     version = await _lock_version(session, version)
-    refusal = _refusal_for_run(version, await latest_run(session, version))
-    if refusal is not None:
-        raise refusal
+    await _require_passing_run(session, version)
     if version.status != "approved":
         raise ReleaseRefused("not_approved", f"Version {version.number} is not approved.")
-    if agent.live_version_id == version.id:
-        raise ReleaseRefused("already_live", f"Version {version.number} is already live.")
-    agent.live_version_id = version.id
-    release = _release(agent, version, "publish", actor, reason)
-    session.add(release)
-    await session.flush()
-    return release
+    _refuse_if_live(agent, version)
+    return await go_live(session, agent, version, "publish", actor, reason)
 
 
 async def rollback(
     session: AsyncSession, agent: Agent, version: AgentVersion, actor: str, reason: str | None
 ) -> Release:
     agent = await _lock_agent(session, agent)
-    if agent.live_version_id == version.id:
-        raise ReleaseRefused("already_live", f"Version {version.number} is already live.")
+    _refuse_if_live(agent, version)
     if not await was_published(session, version):
         raise ReleaseRefused(
             "never_published",
             f"Version {version.number} was never published, so it can't be rolled back to.",
         )
-    agent.live_version_id = version.id
-    release = _release(agent, version, "rollback", actor, reason)
-    session.add(release)
-    await session.flush()
-    return release
+    return await go_live(session, agent, version, "rollback", actor, reason)
 
 
 async def list_releases(session: AsyncSession, agent: Agent) -> list[tuple[Release, int]]:

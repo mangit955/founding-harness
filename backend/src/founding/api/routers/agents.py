@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -347,13 +348,8 @@ async def get_monitoring(
                 release=_release_out(window.release, window.version_number),
                 ends_at=window.ends_at,
                 metrics=WindowMetricsOut(
-                    conversations=metrics.conversations,
-                    turns=metrics.turns,
-                    failed_turns=metrics.failed_turns,
+                    **asdict(metrics),
                     error_rate=metrics.error_rate,
-                    p50_latency_ms=metrics.p50_latency_ms,
-                    p95_latency_ms=metrics.p95_latency_ms,
-                    avg_tokens=metrics.avg_tokens,
                     leads=leads,
                     escalations=escalations,
                 ),

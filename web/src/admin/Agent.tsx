@@ -11,7 +11,7 @@ import {
   releaseApi,
 } from "../api/org";
 import { useAdminSession } from "./session";
-import { Loading, Section, failure, useLoad, when } from "./ui";
+import { Loading, Section, failure, label, ms, pct, useLoad, when } from "./ui";
 
 const POLL_MS = 2000;
 
@@ -28,18 +28,14 @@ function Badge({ value }: { value: string }) {
   return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[value] ?? ""}`}>{value}</span>;
 }
 
-type Loaded = { agent: AgentDetail; releases: ReleaseEntry[]; monitoring: Monitoring };
+type Loaded = { agent: AgentDetail; monitoring: Monitoring };
 
 export function AgentPage() {
   const { token } = useAdminSession();
   const { id = "" } = useParams();
   const load = useCallback(async (): Promise<Loaded> => {
-    const [agent, releases, monitoring] = await Promise.all([
-      releaseApi.agent(token, id),
-      releaseApi.releases(token, id),
-      releaseApi.monitoring(token, id),
-    ]);
-    return { agent, releases, monitoring };
+    const [agent, monitoring] = await Promise.all([releaseApi.agent(token, id), releaseApi.monitoring(token, id)]);
+    return { agent, monitoring };
   }, [token, id]);
   const { state, reload } = useLoad(load);
   const running =
@@ -54,7 +50,7 @@ export function AgentPage() {
 
   return (
     <Loading state={state}>
-      {({ agent, releases, monitoring }) => (
+      {({ agent, monitoring }) => (
         <div className="flex flex-col gap-6">
           <Link to="/admin" className="text-sm text-indigo-700 underline">
             ← Overview
@@ -67,7 +63,7 @@ export function AgentPage() {
           </div>
           <DraftEditor agent={agent} onChange={reload} />
           <Versions agent={agent} onChange={reload} />
-          <ReleaseLog releases={releases} />
+          <ReleaseLog releases={monitoring.windows.map((window) => window.release)} />
           <MonitoringTable monitoring={monitoring} />
         </div>
       )}
@@ -117,10 +113,11 @@ function DraftEditor({ agent, onChange }: { agent: AgentDetail; onChange: () => 
     instructions !== agent.draft_config.instructions ||
     JSON.stringify(policy) !== JSON.stringify(agent.draft_config.policy);
 
+  const { draft_config: draft, draft_revision: revision } = agent;
   useEffect(() => {
-    setInstructions(agent.draft_config.instructions);
-    setPolicy(agent.draft_config.policy);
-  }, [agent.draft_config]);
+    setInstructions(draft.instructions);
+    setPolicy(draft.policy);
+  }, [revision]);
 
   const save = () =>
     run(() =>
@@ -150,7 +147,7 @@ function DraftEditor({ agent, onChange }: { agent: AgentDetail; onChange: () => 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {Object.entries(policy).map(([key, value]) => (
             <label key={key} className="flex flex-col text-xs text-slate-500">
-              {key.replaceAll("_", " ")}
+              {label(key)}
               <input
                 name={key}
                 type="number"
@@ -302,7 +299,7 @@ function RunResults({ runId }: { runId: string }) {
                   <td className="px-2 py-1">
                     <Badge value={result.passed ? "passed" : "failed"} />
                   </td>
-                  <td className="px-2 py-1 text-right">{(result.latency_ms / 1000).toFixed(1)} s</td>
+                  <td className="px-2 py-1 text-right">{ms(result.latency_ms)}</td>
                 </tr>
               ))}
             </tbody>
@@ -332,8 +329,6 @@ function ReleaseLog({ releases }: { releases: ReleaseEntry[] }) {
   );
 }
 
-const ms = (value: number | null) => (value === null ? "–" : `${(value / 1000).toFixed(1)} s`);
-const pct = (value: number | null) => (value === null ? "–" : `${(value * 100).toFixed(0)}%`);
 
 function MonitoringTable({ monitoring }: { monitoring: Monitoring }) {
   return (
@@ -362,7 +357,7 @@ function MonitoringTable({ monitoring }: { monitoring: Monitoring }) {
             {monitoring.windows.map(({ release, metrics }) => (
               <tr key={release.id} className="border-t border-slate-100">
                 <td className="px-2 py-1">
-                  {release.action === "publish" ? "publish" : "rollback"} v{release.version}
+                  {release.action} v{release.version}
                 </td>
                 <td className="px-2 py-1 text-slate-500">{when(release.created_at)}</td>
                 <td className="px-2 py-1">{metrics.conversations}</td>

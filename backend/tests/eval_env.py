@@ -9,6 +9,7 @@ from founding.apps import build_catalog
 from founding.core.db import get_sessionmaker
 from founding.core.storage import LocalBlobStore
 from founding.core.tracing import DisabledTracer
+from founding.harness.evals.cases import dataset_path
 from founding.harness.evals.runner import EvalEnvironment
 from tests.fakes import FakeEmbedder, ScriptedModel, answer, call, document_ids, tool_returns
 
@@ -34,8 +35,8 @@ SCORED_CASE: dict[str, Any] = {
 
 
 def write_dataset(content_dir: Path, cases: list[dict[str, Any]], name: str = "sdr") -> Path:
-    (content_dir / "evals").mkdir(parents=True, exist_ok=True)
-    path = content_dir / "evals" / f"{name}.yaml"
+    path = dataset_path(content_dir, name)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump({"name": name, "cases": cases}))
     return path
 

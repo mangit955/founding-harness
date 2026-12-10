@@ -6,8 +6,9 @@ from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
-from founding.harness.agents import Agent, AgentVersion, Release
+from founding.harness.agents import Agent, Release
 from founding.harness.conversations import LIVE_SCOPE, Conversation, Turn
+from founding.harness.releases import list_releases
 
 
 @dataclass(frozen=True)
@@ -33,19 +34,12 @@ class TurnMetrics:
 
 
 async def release_windows(session: AsyncSession, agent: Agent) -> list[ReleaseWindow]:
-    rows = list(
-        await session.execute(
-            select(Release, AgentVersion.number)
-            .join(AgentVersion, AgentVersion.id == Release.version_id)
-            .where(Release.org_id == agent.org_id, Release.agent_id == agent.id)
-            .order_by(Release.created_at)
-        )
-    )
-    windows = []
-    for index, (release, number) in enumerate(rows):
-        ends_at = rows[index + 1][0].created_at if index + 1 < len(rows) else None
-        windows.append(ReleaseWindow(release, number, release.created_at, ends_at))
-    return list(reversed(windows))
+    newest_first = await list_releases(session, agent)
+    ends = [None, *(release.created_at for release, _ in newest_first)]
+    return [
+        ReleaseWindow(release, number, release.created_at, ends_at)
+        for (release, number), ends_at in zip(newest_first, ends, strict=False)
+    ]
 
 
 def in_window(

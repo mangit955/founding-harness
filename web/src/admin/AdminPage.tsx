@@ -8,7 +8,7 @@ import { ConversationDetailPage, ConversationList } from "./Conversations";
 import { EscalationsPage } from "./Escalations";
 import { LeadDetailPage, LeadList } from "./Leads";
 import { type AdminSession, AdminSessionContext, useAdminSession } from "./session";
-import { Centered, Loading, Row, Section, failure, useLoad } from "./ui";
+import { Centered, Loading, Row, Section, failure, ms, useLoad } from "./ui";
 
 type GateState =
   | { phase: "loading" }
@@ -177,7 +177,7 @@ function Overview() {
                 >
                   {agent.live_version === null ? "not live" : `live: Version ${agent.live_version}`}
                   {current &&
-                    ` · ${current.turns} Turns since release · p95 ${p95 == null ? "–" : `${(p95 / 1000).toFixed(1)} s`}`}
+                    ` · ${current.turns} Turns since release · p95 ${ms(p95 ?? null)}`}
                 </Row>
               );
             })}

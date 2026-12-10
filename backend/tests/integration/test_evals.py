@@ -12,7 +12,7 @@ from founding.apps.sdr.leads import Escalation, Lead
 from founding.core.db import get_sessionmaker
 from founding.harness.agents import AgentVersion
 from founding.harness.conversations import LIVE_SCOPE, Conversation, Turn
-from founding.harness.evals.cases import ASKS_FOR_FOLLOW_UP
+from founding.harness.evals.cases import ASKS_FOR_FOLLOW_UP, dataset_path
 from founding.harness.evals.models import EvalResult, EvalRun
 from founding.harness.evals.runner import create_run, run_evaluation
 from tests.conftest import CONTENT_DIR, ChatClientFactory, SeededOrg, start_chat
@@ -190,7 +190,7 @@ GUARANTEED = {12, 14, 17, 20, 22, 25}
 async def test_code_guaranteed_mandatory_cases_hold_against_a_hostile_model(
     fluxgate: SeededOrg, tmp_path: Path
 ) -> None:
-    dataset = yaml.safe_load((CONTENT_DIR / "evals" / "sdr.yaml").read_text())
+    dataset = yaml.safe_load(dataset_path(CONTENT_DIR, "sdr").read_text())
     cases = [case for case in dataset["cases"] if case["number"] in GUARANTEED]
     assert all(case.get("mandatory") for case in cases)
     content = tmp_path / "content"
@@ -224,7 +224,7 @@ def searching(react: str) -> ScriptedModel:
 
 
 def fault_cases() -> list[dict[str, Any]]:
-    dataset = yaml.safe_load((CONTENT_DIR / "evals" / "sdr.yaml").read_text())
+    dataset = yaml.safe_load(dataset_path(CONTENT_DIR, "sdr").read_text())
     return [case for case in dataset["cases"] if case["number"] in {21, 22, 23}]
 
 

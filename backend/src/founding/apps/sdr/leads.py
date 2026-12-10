@@ -209,27 +209,18 @@ async def sandbox_escalations(session: AsyncSession, org_id: UUID, scope: str) -
 async def release_counts(
     session: AsyncSession, org_id: UUID, window: ReleaseWindow
 ) -> tuple[int, int]:
-    version_id = window.release.version_id
-    leads = await session.scalar(
-        select(func.count())
-        .select_from(Lead)
-        .join(Conversation, Conversation.id == Lead.conversation_id)
-        .where(
-            Lead.org_id == org_id,
-            Lead.scope == LIVE_SCOPE,
-            live_conversations_of(org_id, version_id),
-            in_window(Lead.created_at, window.starts_at, window.ends_at),
+    async def count(record: type[Lead] | type[Escalation]) -> int:
+        found = await session.scalar(
+            select(func.count())
+            .select_from(record)
+            .join(Conversation, Conversation.id == record.conversation_id)
+            .where(
+                record.org_id == org_id,
+                record.scope == LIVE_SCOPE,
+                live_conversations_of(org_id, window.release.version_id),
+                in_window(record.created_at, window.starts_at, window.ends_at),
+            )
         )
-    )
-    escalations = await session.scalar(
-        select(func.count())
-        .select_from(Escalation)
-        .join(Conversation, Conversation.id == Escalation.conversation_id)
-        .where(
-            Escalation.org_id == org_id,
-            Escalation.scope == LIVE_SCOPE,
-            live_conversations_of(org_id, version_id),
-            in_window(Escalation.created_at, window.starts_at, window.ends_at),
-        )
-    )
-    return leads or 0, escalations or 0
+        return found or 0
+
+    return await count(Lead), await count(Escalation)

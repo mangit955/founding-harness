@@ -216,6 +216,5 @@ export const releaseApi = {
     request<ReleaseEntry>("POST", `${versionPath(id, number)}/publish`, token, { reason }),
   rollback: (token: string, id: string, number: number, reason: string) =>
     request<ReleaseEntry>("POST", `${versionPath(id, number)}/rollback`, token, { reason }),
-  releases: (token: string, id: string) => request<ReleaseEntry[]>("GET", `${agentPath(id)}/releases`, token),
   monitoring: (token: string, id: string) => request<Monitoring>("GET", `${agentPath(id)}/monitoring`, token),
 };
