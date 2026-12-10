@@ -126,6 +126,27 @@ Measured with `google/gemini-2.5-flash-lite` on 2026-12-10, three CLI runs of Ve
 
 Case 6 started as Mandatory and was demoted after 2 of 3. The first run scored 20/25 and surfaced a real bug, a poisoned chunk that got the model to record a fabricated fact; `record_requirements` now drops facts whose quote doesn't support the value.
 
+### Studio
+
+In `/admin`, **New Agent from a description** opens the builder. Type what you want, for example the brief's "Create a support agent that answers product questions and qualifies visitors who request a demo.", and the builder proposes a Draft. You see a field-by-field diff (before and after). **Create Draft Agent** creates the Agent with only a Draft; it is not live. On an Agent's page, the Draft panel has three tabs:
+
+- **Builder**: chat to change the Draft ("allow at most 4 tool calls per turn"). Each proposal shows its diff and **Apply to Draft** saves it.
+- **JSON**: edit the whole Draft as JSON. The server validates it against the schema and the Catalog before saving.
+- **Playground**: chat with the current Draft before submitting it. Playground Conversations run in a Sandbox (scope `playground:<id>`): their Turns, Leads and Escalations never appear in live lists or monitoring.
+
+**Submit as Version** then goes through the release flow above.
+
+The builder never writes code or free-form config. It returns typed operations (`set_instructions`, `add_tool`, `attach_knowledge`, `set_policy`, ...). The server applies them to a copy of the Draft and validates the result against the Catalog, so an unknown tool or Knowledge Source is refused whatever the model says. Nothing is saved until Apply, which re-applies the operations under the `draft_revision` lock. The builder is one structured-output call through the same inference, limits and tracing as a Turn; it is not a Turn. Why: [ADR 6](docs/adr/0006-the-builder-proposes-typed-operations.md). Only Admins can use the Studio. Analysts get 403; another Org's Agents get 404.
+
+Measured with `google/gemini-2.5-flash-lite` on 2026-12-10:
+
+- The example sentence produced a valid Draft in 5 of 5 direct calls, at 3.6–7.0 s with 2–4 model calls each (about 5k–12k input tokens). The first call usually leaves out a skill's required tools or the new Agent's instructions; the validator sends it back. In the browser run it took 3 model calls and 5.2 s.
+- An edit ("evaluate it with the sdr dataset, and allow at most 4 tool calls per turn") took 1 model call and 1.4 s.
+- That generated Agent, submitted as Version 1, passed its Evaluation Run with 22/25 cases and no Mandatory Case failures, in 27 s on the worker.
+- Three Playground Turns on its Draft completed in 1.1–4.0 s. The Playground Lead was saved in its Sandbox and summarized; live Leads and live Conversations stayed at 0.
+
+Not built: a builder that remembers the conversation on the server (the browser sends the last 12 messages), and streaming builder replies. Nothing from the slice was cut; the JSON editor shipped.
+
 ### Observability
 
 With Langfuse keys set, every Turn is one Langfuse trace: the model calls, tool calls and the reply, with the Version number as the trace version and `agent_id`, `config_hash`, `channel` and `turn_id` as metadata. The conversation id is the session. Emails, phone numbers and secrets are masked before anything leaves the process (`[email]`, `[phone]`, `[secret]`), with the same redaction the logs use. Prompts are versioned by our Versions, not by Langfuse prompt management ([ADR 8](docs/adr/0008-the-version-is-the-prompt-source-of-truth.md)).

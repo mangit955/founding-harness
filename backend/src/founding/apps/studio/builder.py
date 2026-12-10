@@ -159,7 +159,8 @@ async def propose(
         except (ReleaseRefused, OperationRejected) as error:
             raise ModelRetry(
                 f"These operations give an invalid Draft: {error}. Fix them and send the whole "
-                f"proposal again. Valid ids: {valid_ids(studio)}"
+                f"proposal again. Write the reply about the corrected proposal only; the Admin "
+                f"never sees this message. Valid ids: {valid_ids(studio)}"
             ) from error
         return proposal
 
