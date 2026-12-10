@@ -4,6 +4,7 @@ import { Link, NavLink, Route, Routes, useNavigate } from "react-router";
 import { orgApi, releaseApi } from "../api/org";
 import { completeSignIn, signedInUser, signIn, signOut } from "../auth/staff";
 import { AgentPage } from "./Agent";
+import { NewAgentPage } from "./Studio";
 import { ConversationDetailPage, ConversationList } from "./Conversations";
 import { EscalationsPage } from "./Escalations";
 import { LeadDetailPage, LeadList } from "./Leads";
@@ -120,6 +121,7 @@ function AdminShell() {
       <main className="mx-auto flex max-w-4xl flex-col gap-6 px-6 py-8">
         <Routes>
           <Route index element={<Overview />} />
+          <Route path="agents/new" element={<NewAgentPage />} />
           <Route path="agents/:id" element={<AgentPage />} />
           <Route path="conversations" element={<ConversationList />} />
           <Route path="conversations/:id" element={<ConversationDetailPage />} />
@@ -161,6 +163,11 @@ function Overview() {
               to="/admin/escalations"
             />
           </div>
+          {me.permissions.includes("edit_agents") && (
+            <Link to="agents/new" className="self-start rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500">
+              New Agent from a description
+            </Link>
+          )}
           <Section title="Agents" empty={agents.length === 0}>
             {agents.map((agent, index) => {
               const current = monitoring[index]?.windows[0]?.metrics;

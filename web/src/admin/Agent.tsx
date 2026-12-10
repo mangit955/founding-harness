@@ -11,7 +11,8 @@ import {
   releaseApi,
 } from "../api/org";
 import { useAdminSession } from "./session";
-import { Loading, Section, failure, label, ms, pct, useLoad, when } from "./ui";
+import { BuilderChat, JsonEditor, Playground } from "./Studio";
+import { ErrorLine, Loading, Section, ms, pct, primary, secondary, useAction, useLoad, when } from "./ui";
 
 const POLL_MS = 2000;
 
@@ -61,7 +62,7 @@ export function AgentPage() {
               {agent.live_version === null ? "Not live" : `Live Version ${agent.live_version}`}
             </p>
           </div>
-          <DraftEditor agent={agent} onChange={reload} />
+          <DraftPanel agent={agent} onChange={reload} />
           <Versions agent={agent} onChange={reload} />
           <ReleaseLog releases={monitoring.windows.map((window) => window.release)} />
           <MonitoringTable monitoring={monitoring} />
@@ -71,107 +72,52 @@ export function AgentPage() {
   );
 }
 
-function useAction(onDone: () => void) {
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const run = async (action: () => Promise<unknown>) => {
-    setError(null);
-    setBusy(true);
-    try {
-      await action();
-      onDone();
-    } catch (reason) {
-      setError(failure(reason));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { error, busy, run };
-}
+const DRAFT_TABS = ["Builder", "JSON", "Playground"] as const;
+type DraftTab = (typeof DRAFT_TABS)[number];
 
-function ErrorLine({ error }: { error: string | null }) {
-  if (!error) return null;
-  return (
-    <p role="alert" className="border-b border-red-100 bg-red-50 px-4 py-2 text-sm text-red-700">
-      {error}
-    </p>
-  );
-}
-
-const button = "rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50";
-const primary = `${button} bg-indigo-600 text-white hover:bg-indigo-500`;
-const secondary = `${button} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
-
-function DraftEditor({ agent, onChange }: { agent: AgentDetail; onChange: () => void }) {
+function DraftPanel({ agent, onChange }: { agent: AgentDetail; onChange: () => void }) {
   const { token, me } = useAdminSession();
-  const [instructions, setInstructions] = useState(agent.draft_config.instructions);
-  const [policy, setPolicy] = useState(agent.draft_config.policy);
+  const [tab, setTab] = useState<DraftTab>("Builder");
   const { error, busy, run } = useAction(onChange);
   const canEdit = me.permissions.includes("edit_agents");
   const canRelease = me.permissions.includes("release_agents");
-  const changed =
-    instructions !== agent.draft_config.instructions ||
-    JSON.stringify(policy) !== JSON.stringify(agent.draft_config.policy);
-
-  const { draft_config: draft, draft_revision: revision } = agent;
-  useEffect(() => {
-    setInstructions(draft.instructions);
-    setPolicy(draft.policy);
-  }, [revision]);
-
-  const save = () =>
-    run(() =>
-      releaseApi.saveDraft(token, agent.id, agent.draft_revision, { ...agent.draft_config, instructions, policy }),
-    );
-  const submit = () => run(() => releaseApi.submit(token, agent.id));
 
   return (
     <section className="rounded-lg border border-slate-200 bg-white">
-      <h3 className="border-b border-slate-200 px-4 py-2 text-sm font-semibold">
-        Draft <span className="font-normal text-slate-500">revision {agent.draft_revision}</span>
-      </h3>
-      <ErrorLine error={error} />
-      <div className="flex flex-col gap-3 p-4">
-        <label className="text-sm text-slate-600" htmlFor="instructions">
-          Instructions
-        </label>
-        <textarea
-          id="instructions"
-          value={instructions}
-          onChange={(event) => setInstructions(event.target.value)}
-          readOnly={!canEdit}
-          rows={7}
-          className="w-full rounded-md border border-slate-300 p-2 font-mono text-sm"
-        />
-        <p className="text-sm text-slate-600">Execution Policy</p>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {Object.entries(policy).map(([key, value]) => (
-            <label key={key} className="flex flex-col text-xs text-slate-500">
-              {label(key)}
-              <input
-                name={key}
-                type="number"
-                value={value}
-                readOnly={!canEdit}
-                onChange={(event) => setPolicy({ ...policy, [key]: Number(event.target.value) })}
-                className="mt-1 rounded-md border border-slate-300 px-2 py-1 text-sm text-slate-900"
-              />
-            </label>
-          ))}
-        </div>
-        <div className="flex gap-2">
-          {canEdit && (
-            <button type="button" className={secondary} disabled={busy || !changed} onClick={() => void save()}>
-              Save Draft
-            </button>
-          )}
-          {canRelease && (
-            <button type="button" className={primary} disabled={busy || changed} onClick={() => void submit()}>
-              Submit as Version
-            </button>
-          )}
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2">
+        <h3 className="text-sm font-semibold">
+          Draft <span className="font-normal text-slate-500">revision {agent.draft_revision}</span>
+        </h3>
+        {canRelease && (
+          <button type="button" className={primary} disabled={busy} onClick={() => void run(() => releaseApi.submit(token, agent.id))}>
+            Submit as Version
+          </button>
+        )}
       </div>
+      <ErrorLine error={error} />
+      {canEdit ? (
+        <>
+          <nav className="flex gap-1 border-b border-slate-100 px-4 pt-2 text-sm">
+            {DRAFT_TABS.map((name) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => setTab(name)}
+                className={`rounded-t-md px-3 py-1.5 ${tab === name ? "bg-indigo-50 text-indigo-700" : "text-slate-600 hover:bg-slate-100"}`}
+              >
+                {name}
+              </button>
+            ))}
+          </nav>
+          <div className="p-4">
+            {tab === "Builder" && <BuilderChat agent={agent} onApplied={onChange} />}
+            {tab === "JSON" && <JsonEditor agent={agent} onSaved={onChange} />}
+            {tab === "Playground" && <Playground agent={agent} />}
+          </div>
+        </>
+      ) : (
+        <pre className="overflow-x-auto p-4 text-xs">{JSON.stringify(agent.draft_config, null, 2)}</pre>
+      )}
     </section>
   );
 }
@@ -335,7 +281,7 @@ function MonitoringTable({ monitoring }: { monitoring: Monitoring }) {
     <section className="rounded-lg border border-slate-200 bg-white">
       <h3 className="border-b border-slate-200 px-4 py-2 text-sm font-semibold">Monitoring by release</h3>
       <p className="px-4 pt-2 text-xs text-slate-500">
-        Live traffic only; Evaluation Run Sandboxes are excluded.{" "}
+        Live traffic only; Evaluation Run and Playground Sandboxes are excluded.{" "}
         {monitoring.tracing_enabled
           ? `Traces: Langfuse (${monitoring.langfuse_host}), filter by tags agent:<agent id> and version:<n>.`
           : "Langfuse tracing is off (no keys configured)."}
