@@ -13,7 +13,7 @@ x-app: &app
 
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:1.0.0-pg17
     environment:
       POSTGRES_USER: founding
       POSTGRES_PASSWORD: founding
