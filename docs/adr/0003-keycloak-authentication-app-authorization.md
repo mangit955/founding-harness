@@ -1,6 +1,6 @@
 # ADR 3: Keycloak authenticates staff; the app authorizes and isolates Orgs
 
-Status: accepted (slice 2)
+Status: accepted (slice 2). Numbered after the plan's ADR list; ADRs 1, 2 and 4 to 9 arrive with the final documentation.
 
 ## Context
 
@@ -32,13 +32,14 @@ We chose a file import over configuring Keycloak with a script or Terraform beca
 - `core.identity.PERMISSIONS` maps each principal kind to permissions: Admin has all of them, Analyst has `view`, and Service has `view`, `ingest_knowledge` and `run_evals`. A Visitor has none on `/org`.
 - Routers state what they need with `require("<permission>")`. A missing permission returns 403.
 - A token with several roles counts as the most privileged one (`admin` > `service` > `analyst`). A token with no founding role gets 403.
+- Only a Keycloak administrator can change a user's `org_id`: the realm's user profile grants edit rights on it to `admin` only, and users cannot add unmanaged attributes. `tests/unit/test_realm.py` pins both, plus brute-force protection on logins.
 - Every tenant table except `orgs` inherits `OrgScoped`, which adds an `org_id` column. `get_in_org` looks a row up by id and Org together, so a row in another Org is simply not found (404). `tests/unit/test_org_scoping.py` fails if a new table lacks `org_id`.
 
-**Visitors are unchanged.** They keep API-signed HS256 tokens with their own audience, scoped to one Org and Agent. A staff token is rejected on `/public` and a Visitor token on `/org`. Inside its Org, a Visitor token for one Agent used on another Agent's Conversation gets 403. Another Visitor's Conversation, and any other Org's, stays 404.
+**Visitors are unchanged.** They keep API-signed HS256 tokens with their own audience, scoped to one Org and Agent. A staff token is rejected on `/public` and a Visitor token on `/org`. Inside its Org, a Visitor token for one Agent used on another Agent's Conversation gets 403. Another Visitor's Conversation, and any other Org's, stays 404. The 403 tells the caller that the Conversation id exists in this Org; ids are random UUIDs, so that reveals nothing an attacker can enumerate.
 
 ## Consequences
 
 - Keycloak runs in dev mode with in-container storage. Users created in its console are lost when the container is recreated, and the realm file is the source of truth. A production deployment would run `start` with a database, TLS and a real hostname. App code would not change.
 - The Org UUIDs are fixed. A database seeded before slice 2 has a random Fluxgate id, so `founding seed` stops with a message to reset the volume (`docker compose down -v`) rather than mint tokens for an Org that does not match.
-- Keycloak is the largest container. Measured with `docker stats` after two browser logins: about 670 MiB.
+- Keycloak is the largest container: 666–842 MiB idle across three runs (`docker stats`), because its JVM heap is not capped. Capping it with `JAVA_OPTS_KC_HEAP` is the lever if memory is tight.
 - Single sign-on and identity-provider federation are Keycloak configuration, with no app changes, as long as the federated user ends up with an `org_id` attribute and a role.

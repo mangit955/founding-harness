@@ -60,8 +60,8 @@ Domain vocabulary is defined in [CONTEXT.md](CONTEXT.md).
 | `VISITOR_TOKEN_SECRET` | Signs Visitor tokens. Any long random string, e.g. `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Required when `ENVIRONMENT=production`. |
 | `OIDC_ISSUER` | Issuer of staff tokens as the browser sees it. The API container fetches signing keys over the compose network (`OIDC_JWKS_URL`, set in `compose.yaml`). |
 | `KEYCLOAK_ADMIN_PASSWORD` | Keycloak's own console (`admin` at http://localhost:8080). |
-| `FOUNDING_DEMO_PASSWORD` | Password of the seeded Admin and Analyst accounts. Keycloak reads it at realm import; the app never sees it. |
-| `FLUXGATE_SERVICE_SECRET`, `QUILLSTONE_SERVICE_SECRET` | Client secrets of the two Service Identities. Keycloak reads them at realm import. |
+| `FOUNDING_DEMO_PASSWORD` | Password of the seeded Admin and Analyst accounts. Keycloak reads it at realm import; no app code reads it. |
+| `FLUXGATE_SERVICE_SECRET`, `QUILLSTONE_SERVICE_SECRET` | Client secrets of the two Service Identities. Keycloak reads them at realm import; no app code reads them. |
 
 Replace every `change-me` value before exposing the stack beyond your machine.
 
@@ -71,7 +71,7 @@ Keycloak authenticates; the API authorizes. Tokens carry a role (`admin`, `analy
 
 ### Footprint
 
-Measured with `docker stats` on Docker 29.8 (macOS, 8 GB VM) after two browser logins: Keycloak 666–677 MiB, API 250 MiB, Postgres 33–38 MiB.
+Measured with `docker stats` on Docker 29.8 (macOS, 8 GB VM), idle, across three runs of the stack on 2026-12-10: Keycloak 666–842 MiB (its JVM heap is not capped, so it varies by run), API 250–253 MiB, Postgres 33–52 MiB.
 
 ### No comments in code
 
