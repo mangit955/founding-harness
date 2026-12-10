@@ -134,8 +134,9 @@ async def evaluate(org_slug: str, agent_slug: str, number: int | None, repeat: i
             version = await session.get_one(AgentVersion, agent.live_version_id)
         else:
             version = await get_version(session, agent, number)
-    for _ in range(repeat):
-        await _evaluate(version)
+    runs = [await _evaluate(version) for _ in range(repeat)]
+    if any(run.status == "failed" for run in runs):
+        raise SystemExit(1)
 
 
 async def release(org_slug: str, agent_slug: str, reason: str | None) -> None:
