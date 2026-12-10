@@ -11,9 +11,7 @@ from founding.core.settings import get_settings
 from founding.harness.agents import find_live_agent
 from founding.harness.consent import (
     CONSENT_TEXT,
-    ConsentAlreadyGiven,
-    ConsentDecision,
-    ConsentNotRequested,
+    ConsentConflict,
     InvalidEmail,
     record_consent,
 )
@@ -66,11 +64,10 @@ class MessageOut(BaseModel):
     intent: str | None = None
     grounding: str | None = None
     requests_consent: bool = False
-    consent_text: str | None = None
 
 
 class ConsentIn(BaseModel):
-    decision: ConsentDecision
+    decision: ConsentStatus
     email: str | None = Field(default=None, max_length=320)
 
 
@@ -102,7 +99,6 @@ def _message_out(
         intent=reply.intent,
         grounding=reply.grounding.value,
         requests_consent=reply.requests_consent,
-        consent_text=CONSENT_TEXT if reply.requests_consent else None,
     )
 
 
@@ -211,7 +207,7 @@ async def give_or_decline_consent(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, {"code": "invalid_email", "message": str(error)}
         ) from error
-    except (ConsentNotRequested, ConsentAlreadyGiven) as error:
+    except ConsentConflict as error:
         raise HTTPException(
             status.HTTP_409_CONFLICT, {"code": "consent_conflict", "message": str(error)}
         ) from error

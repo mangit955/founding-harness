@@ -2,10 +2,11 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from founding.api.deps import KnowledgeIngesterDep, RuntimeDep, SessionDep, ViewerDep
 from founding.api.routers.sdr import EscalationOut, LeadSummaryOut
+from founding.api.schemas import FromRow
 from founding.apps.sdr.leads import leads_for_conversation, list_escalations
 from founding.core.db import get_in_org
 from founding.core.identity import PERMISSIONS, Permission, PrincipalKind, get_org
@@ -34,10 +35,6 @@ router = APIRouter(prefix="/org", tags=["org"])
 MARKDOWN_PATH = r"^[A-Za-z0-9][A-Za-z0-9._-]*\.md$"
 MAX_DOCUMENT_CHARS = 200_000
 MAX_DOCUMENTS = 200
-
-
-class FromRow(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
 
 
 class OrgOut(FromRow):

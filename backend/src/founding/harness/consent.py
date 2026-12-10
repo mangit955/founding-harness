@@ -14,18 +14,12 @@ CONSENT_TEXT = (
     "and contact me about my enquiry."
 )
 
-ConsentDecision = ConsentStatus
-
 
 class InvalidEmail(ValueError):
     pass
 
 
-class ConsentNotRequested(Exception):
-    pass
-
-
-class ConsentAlreadyGiven(Exception):
+class ConsentConflict(Exception):
     pass
 
 
@@ -54,15 +48,15 @@ async def record_consent(
     session: AsyncSession,
     principal: Principal,
     conversation_id: UUID,
-    decision: ConsentDecision,
+    decision: ConsentStatus,
     email: str | None,
 ) -> Conversation:
     conversation = await get_own_conversation(session, principal, conversation_id, lock=True)
     if not await consent_was_requested(session, conversation):
-        raise ConsentNotRequested("the assistant has not asked for consent in this conversation")
+        raise ConsentConflict("the assistant has not asked for consent in this conversation")
     if decision == "declined":
         if conversation.consent_status == "given":
-            raise ConsentAlreadyGiven("consent was already given in this conversation")
+            raise ConsentConflict("consent was already given in this conversation")
         conversation.consent_status = "declined"
         conversation.consent_at = datetime.now(UTC)
         conversation.consent_text = None

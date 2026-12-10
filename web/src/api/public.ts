@@ -9,7 +9,6 @@ export type Message = {
   intent: string | null;
   grounding: string | null;
   requests_consent: boolean;
-  consent_text: string | null;
 };
 
 export type ConsentStatus = "given" | "declined" | null;

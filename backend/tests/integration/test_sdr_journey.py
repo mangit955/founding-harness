@@ -92,7 +92,6 @@ async def test_a_lead_is_saved_only_after_the_click_with_only_the_facts_the_visi
         headers, conversation_id = await start_chat(http, fluxgate)
         asked = await say(http, headers, conversation_id, DEMO, "m1")
         assert asked["reply"]["requests_consent"] is True
-        assert asked["reply"]["consent_text"] == CONSENT_TEXT
         assert await leads_of(fluxgate) == []
 
         given = await consent(http, headers, conversation_id, "given", "  Ana.Lopez@Example.COM ")

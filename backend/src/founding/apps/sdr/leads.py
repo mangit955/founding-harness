@@ -125,7 +125,6 @@ async def record_escalation(
             turn_id=turn_id,
             scope=conversation.scope,
             reason=reason,
-            status="open",
         )
         .on_conflict_do_nothing(index_elements=["turn_id"])
         .returning(Escalation.id)

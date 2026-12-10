@@ -51,7 +51,7 @@ def describe_state(consent_status: ConsentStatus | None, state: dict[str, Any]) 
 
 
 def build_instructions(
-    config: AgentConfig, catalog: Catalog, canary: str, conversation_state: str = ""
+    config: AgentConfig, catalog: Catalog, canary: str, conversation_state: str
 ) -> str:
     parts = [
         f"You are {config.name}. {config.description}".strip(),
@@ -63,8 +63,7 @@ def build_instructions(
         parts.append(f"Skill '{skill_id}':\n" + catalog.skills[skill_id].guidance.strip())
     if config.intents:
         parts.append("Intent list: " + ", ".join(config.intents))
-    if conversation_state:
-        parts.append(conversation_state)
+    parts.append(conversation_state)
     return "\n\n".join(parts)
 
 

@@ -1,11 +1,10 @@
 from datetime import datetime
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter
 
-from founding.api.deps import SessionDep, ViewerDep, require
+from founding.api.deps import EscalationHandlerDep, SessionDep, ViewerDep
+from founding.api.schemas import FromRow
 from founding.apps.sdr.leads import (
     CommercialIntent,
     EscalationStatus,
@@ -16,15 +15,8 @@ from founding.apps.sdr.leads import (
     resolve_escalation,
 )
 from founding.core.db import get_in_org
-from founding.core.identity import Principal
 
 router = APIRouter(prefix="/org", tags=["sdr"])
-
-EscalationHandlerDep = Annotated[Principal, Depends(require("handle_escalations"))]
-
-
-class FromRow(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
 
 
 class LeadSummaryOut(FromRow):

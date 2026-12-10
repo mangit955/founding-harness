@@ -20,7 +20,7 @@ from founding.apps.sdr.leads import (
 )
 from founding.core.db import get_in_org, get_sessionmaker
 from founding.core.inference import build_model
-from founding.core.jobs import ProcrastinateQueue, retry_stalled_jobs
+from founding.core.jobs import JobQueue, ProcrastinateQueue, retry_stalled_jobs
 from founding.core.telemetry import get_logger, redact
 from founding.harness.agents import AgentVersion
 from founding.harness.conversations import Conversation, list_messages
@@ -55,6 +55,15 @@ class LeadAssessment(BaseModel):
 
 def summary_lock(lead_id: UUID) -> str:
     return f"summarize-lead:{lead_id}"
+
+
+async def defer_summary(queue: JobQueue, org_id: UUID, lead_id: UUID) -> None:
+    await queue.defer(
+        SUMMARIZE_TASK,
+        queueing_lock=summary_lock(lead_id),
+        org_id=str(org_id),
+        lead_id=str(lead_id),
+    )
 
 
 async def _lead_context(session: AsyncSession, lead: Lead) -> tuple[str, str] | None:
@@ -145,11 +154,6 @@ async def sweep_job(context: JobContext, timestamp: int) -> None:
         pending = await unsummarized_leads(session, SWEEP_QUIET_FOR, SWEEP_GIVE_UP_AFTER)
     queue = ProcrastinateQueue(context.app)
     for org_id, lead_id in pending:
-        await queue.defer(
-            SUMMARIZE_TASK,
-            queueing_lock=summary_lock(lead_id),
-            org_id=str(org_id),
-            lead_id=str(lead_id),
-        )
+        await defer_summary(queue, org_id, lead_id)
     if pending:
         log.info("unsummarized_leads_requeued", count=len(pending))

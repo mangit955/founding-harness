@@ -12,7 +12,7 @@ from founding.apps.sdr.leads import (
     record_escalation,
     upsert_lead,
 )
-from founding.apps.sdr.summary import SUMMARIZE_TASK, summary_lock
+from founding.apps.sdr.summary import defer_summary
 from founding.core.identity import PrincipalKind
 from founding.core.telemetry import get_logger
 from founding.harness.catalog import Catalog, SkillSpec, ToolSpec
@@ -110,12 +110,7 @@ async def save_lead(ctx: RunContext[TurnDeps]) -> str:
         lead_id, revision = await upsert_lead(session, conversation)
         await session.commit()
     try:
-        await deps.jobs.defer(
-            SUMMARIZE_TASK,
-            queueing_lock=summary_lock(lead_id),
-            org_id=str(deps.org_id),
-            lead_id=str(lead_id),
-        )
+        await defer_summary(deps.jobs, deps.org_id, lead_id)
     except Exception:
         log.exception("summary_defer_failed", lead_id=str(lead_id), revision=revision)
     return "Saved. Tell the Visitor a solutions engineer will follow up by email."
