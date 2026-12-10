@@ -71,7 +71,7 @@ Keycloak authenticates; the API authorizes. Tokens carry a role (`admin`, `analy
 
 ### Footprint
 
-Measured with `docker stats` on Docker 29.8 (macOS, 8 GB VM), idle, across three runs of the stack on 2026-12-10: Keycloak 666–842 MiB (its JVM heap is not capped, so it varies by run), API 250–253 MiB, Postgres 33–52 MiB.
+Measured with `docker stats` on Docker 29.8 (macOS, 8 GB VM), idle, across four runs of the stack on 2026-12-10: Keycloak 666–842 MiB (its JVM heap is not capped, so it varies by run), API 246–253 MiB, Postgres 33–52 MiB.
 
 ### No comments in code
 
