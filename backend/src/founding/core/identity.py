@@ -16,7 +16,9 @@ StaffKind = Literal["admin", "service", "analyst"]
 PrincipalKind = Literal["visitor", StaffKind]
 STAFF_KINDS_MOST_PRIVILEGED_FIRST: tuple[StaffKind, ...] = get_args(StaffKind)
 
-Permission = Literal["view", "edit_agents", "release_agents", "ingest_knowledge", "run_evals"]
+Permission = Literal[
+    "view", "edit_agents", "release_agents", "ingest_knowledge", "run_evals", "handle_escalations"
+]
 PERMISSIONS: Mapping[PrincipalKind, frozenset[Permission]] = {
     "visitor": frozenset(),
     "admin": frozenset(get_args(Permission)),

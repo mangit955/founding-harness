@@ -69,6 +69,17 @@ Replace every `change-me` value before exposing the stack beyond your machine.
 
 Keycloak authenticates; the API authorizes. Tokens carry a role (`admin`, `analyst`, `service`) and an `org_id` claim, and every query is filtered by the caller's Org, so another Org's data answers 404 and a missing permission answers 403. Visitors never touch Keycloak: the API signs their tokens itself. The reasoning is in [ADR 3](docs/adr/0003-keycloak-authentication-app-authorization.md).
 
+### SDR journey and background jobs
+
+The Fluxgate Assistant answers from the docs with citations. When a Visitor asks for a demo, it is told to ask up to two qualifying questions (current systems and timeline) before requesting consent; with `gemini-2.5-flash-lite` it sometimes skips straight to the consent request. The chat shows a consent card that collects the email. Only after that click can `save_lead` store a Lead. The model never sees the email, and nothing it says can create a Lead without the stored click ([ADR 5](docs/adr/0005-consent-is-a-stored-ui-action.md)). If the Visitor declines, support carries on and nothing is saved.
+
+Once a Lead is saved, the `worker` service writes its summary, commercial intent and next action (`book_demo`, `send_pricing`, `route_to_support` or `nurture`) in a Procrastinate job on the same Postgres ([ADR 2](docs/adr/0002-postgres-job-queue.md)). Admins and Analysts review Conversations, Leads and Escalations in `/admin`. Only Admins can resolve an Escalation.
+
+Measured on the compose stack with `google/gemini-2.5-flash-lite` on 2026-12-10, across 5 full journeys (question, demo request, qualifying answer, consent, confirmation):
+- 20 of 20 Turns completed, at 2.6 s p50 and 4.8 s p95, with 2.4 model requests per Turn on average (server-side `latency_ms` and `requests` from the `turns` table for those 20 Turns).
+- 5 of 5 Leads were saved and summarized.
+- Summary jobs (29 runs) started within 10 ms of being queued and ran for 1.34 s at p50.
+
 ### Footprint
 
 Measured with `docker stats` on Docker 29.8 (macOS, 8 GB VM), idle, across four runs of the stack on 2026-12-10: Keycloak 666–842 MiB (its JVM heap is not capped, so it varies by run), API 246–253 MiB, Postgres 33–52 MiB.

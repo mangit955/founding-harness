@@ -3,6 +3,7 @@ import hashlib
 import math
 import re
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic_ai.messages import (
@@ -19,6 +20,14 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from founding.core.knowledge.models import EMBEDDING_DIMENSIONS
+
+
+@dataclass
+class RecordingQueue:
+    deferred: list[tuple[str, str | None, dict[str, Any]]] = field(default_factory=list)
+
+    async def defer(self, task: str, *, queueing_lock: str | None = None, **args: Any) -> None:
+        self.deferred.append((task, queueing_lock, args))
 
 
 class FakeEmbedder:

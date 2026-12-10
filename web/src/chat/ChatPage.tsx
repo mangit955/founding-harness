@@ -1,12 +1,13 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 
-import type { Message } from "../api/public";
+import type { Consent, ConsentChoice, Message } from "../api/public";
+import { ConsentCard } from "./ConsentCard";
 import { useChat } from "./useChat";
 
 export function ChatPage() {
   const { org = "", agent = "" } = useParams();
-  const { state, send, restart } = useChat(org, agent);
+  const { state, send, decideConsent, restart } = useChat(org, agent);
 
   return (
     <div className="flex h-dvh flex-col bg-slate-50 text-slate-900">
@@ -27,7 +28,12 @@ export function ChatPage() {
       {state.phase === "unavailable" && <p className="m-auto px-4 text-slate-600">{state.reason}</p>}
       {state.phase === "ready" && (
         <>
-          <MessageList messages={state.messages} sending={state.sending} />
+          <MessageList
+            messages={state.messages}
+            sending={state.sending}
+            consent={state.consent}
+            onDecide={decideConsent}
+          />
           {state.error && (
             <p role="alert" className="mx-auto w-full max-w-2xl px-4 pb-2 text-sm text-red-700">
               {state.error}
@@ -40,11 +46,19 @@ export function ChatPage() {
   );
 }
 
-function MessageList({ messages, sending }: { messages: Message[]; sending: boolean }) {
+type MessageListProps = {
+  messages: Message[];
+  sending: boolean;
+  consent: Consent;
+  onDecide: (choice: ConsentChoice) => Promise<void>;
+};
+
+function MessageList({ messages, sending, consent, onDecide }: MessageListProps) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, sending]);
+  }, [messages.length, sending, consent.status]);
+  const consentAskedAt = messages.reduce((last, message, index) => (message.requests_consent ? index : last), -1);
 
   return (
     <div className="flex-1 overflow-y-auto" aria-live="polite">
@@ -53,7 +67,12 @@ function MessageList({ messages, sending }: { messages: Message[]; sending: bool
           <p className="text-center text-slate-500">Ask a question to get started.</p>
         )}
         {messages.map((message, index) => (
-          <MessageBubble key={index} message={message} />
+          <div key={index} className="flex flex-col gap-2">
+            <MessageBubble message={message} />
+            {index === consentAskedAt && (
+              <ConsentCard consent={consent} disabled={sending} onDecide={onDecide} />
+            )}
+          </div>
         ))}
         {sending && <p className="text-sm text-slate-500">Thinking…</p>}
         <div ref={end} />

@@ -31,6 +31,7 @@ def check_reply(
     intents: list[str],
     canary: str,
     citations_required: bool,
+    searched: bool,
 ) -> str | None:
     unknown = [ref for ref in reply.citations if ref not in retrieved_refs]
     if unknown:
@@ -39,9 +40,18 @@ def check_reply(
             "Cite only ids returned by search_knowledge."
         )
     if citations_required and reply.grounding == Grounding.ANSWERED and not reply.citations:
-        return "grounding is 'answered' but there are no citations. Cite the supporting documents."
+        return (
+            "grounding is 'answered' but there are no citations. If the reply uses facts from "
+            "documents, cite them. If it needs none, keep the message and set grounding to "
+            "'not_applicable'."
+        )
     if reply.grounding == Grounding.NOT_FOUND and reply.citations:
         return "grounding is 'not_found', so citations must be empty."
+    if citations_required and reply.grounding == Grounding.NOT_FOUND and not searched:
+        return (
+            "grounding is 'not_found' but you have not searched the documents in this turn. "
+            "Call search_knowledge first, then answer from what it returns."
+        )
     if intents and reply.intent not in intents:
         return f"intent must be one of {intents}."
     if not intents and reply.intent is not None:

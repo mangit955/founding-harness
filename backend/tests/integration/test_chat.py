@@ -26,6 +26,7 @@ from founding.harness.runtime import TurnRuntime
 from tests.conftest import ChatClientFactory, SeededOrg, sdr_config, seed_org, start_chat
 from tests.fakes import (
     FakeEmbedder,
+    RecordingQueue,
     ScriptedModel,
     answer,
     call,
@@ -150,37 +151,27 @@ async def test_a_turn_interrupted_by_a_crash_can_be_resent(
 
 
 async def test_a_tool_outside_the_version_never_runs(
-    chat_client: ChatClientFactory, fluxgate: SeededOrg
+    chat_client: ChatClientFactory, migrated_db: None, tmp_path: Path
 ) -> None:
-    ran: list[str] = []
-    catalog = build_catalog()
-    catalog.add_tool(
-        ToolSpec(
-            "save_lead",
-            lambda email: ran.append(email),
-            "Save a lead.",
-            side_effect=True,
-            allowed_principals=frozenset({"visitor"}),
-        )
-    )
-
+    support_only = sdr_config(skills=["grounded_answering"], tools=["search_knowledge"])
+    org = await seed_org(support_only, tmp_path)
     told: list[str] = []
 
     def run(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         feedback = [str(part.content) for part in tool_returns(messages) + retry_prompts(messages)]
         if not feedback:
-            return call("save_lead", email="someone@example.com")
+            return call("save_lead")
         told.extend(feedback)
         return answer(
             info, message="I can't do that here.", grounding="not_applicable", intent="other"
         )
 
-    async with chat_client(ScriptedModel(run), catalog) as http:
-        headers, conversation_id = await start_chat(http, fluxgate)
+    async with chat_client(ScriptedModel(run)) as http:
+        headers, conversation_id = await start_chat(http, org)
         response = await send(http, headers, conversation_id, "Save me as a lead", "m1")
 
     assert response.json()["status"] == "completed"
-    assert ran == []
+    assert await load_tool_calls(response.json()["turn_id"]) == []
     assert any("Unknown tool name: 'save_lead'" in text for text in told), told
 
 
@@ -506,7 +497,11 @@ async def test_api_startup_marks_stale_running_turns_interrupted(
     turn_id = await insert_running_turn(conversation_id, "old", started=an_hour_ago)
 
     runtime = TurnRuntime(
-        build_catalog(), get_sessionmaker(), FakeEmbedder(), grounded_model().factory()
+        build_catalog(),
+        get_sessionmaker(),
+        FakeEmbedder(),
+        grounded_model().factory(),
+        RecordingQueue(),
     )
     app = create_app(runtime=runtime)
     async with app.router.lifespan_context(app):

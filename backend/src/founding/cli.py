@@ -7,13 +7,15 @@ import yaml
 from alembic import command
 from alembic.config import Config
 
-from founding.apps import build_catalog
+from founding.apps import build_catalog, build_jobs
 from founding.core.db import get_sessionmaker
 from founding.core.identity import OrgIdMismatch, find_org, get_or_create_org
+from founding.core.jobs import a_worker_is_alive
 from founding.core.knowledge.embedding import get_embedder
 from founding.core.knowledge.service import get_or_create_source, ingest_files
 from founding.core.settings import get_settings
 from founding.core.storage import LocalBlobStore
+from founding.core.telemetry import configure_logging
 from founding.harness.agents import upsert_live_agent
 from founding.harness.config import load_agent_config
 
@@ -74,11 +76,26 @@ async def seed() -> None:
     print(f"fluxgate/sdr: live version {version.number}")
 
 
+async def work() -> None:
+    configure_logging(get_settings().log_level)
+    jobs = build_jobs()
+    async with jobs.open_async():
+        await jobs.run_worker_async()
+
+
+async def worker_alive() -> None:
+    async with get_sessionmaker()() as session:
+        if not await a_worker_is_alive(session):
+            raise SystemExit("no worker heartbeat in the last 30 seconds")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="founding")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("migrate", help="apply database migrations")
     sub.add_parser("seed", help="load the demo Orgs, Fluxgate docs and agent")
+    sub.add_parser("worker", help="run background jobs such as lead summaries")
+    sub.add_parser("worker-alive", help="exit non-zero unless a worker sent a heartbeat recently")
     ingest_parser = sub.add_parser("ingest", help="load markdown files into a knowledge source")
     ingest_parser.add_argument("org")
     ingest_parser.add_argument("source")
@@ -89,6 +106,10 @@ def main() -> None:
         migrate()
     elif args.command == "seed":
         asyncio.run(seed())
+    elif args.command == "worker":
+        asyncio.run(work())
+    elif args.command == "worker-alive":
+        asyncio.run(worker_alive())
     elif args.command == "ingest":
         asyncio.run(ingest(args.org, args.source, args.directory))
 

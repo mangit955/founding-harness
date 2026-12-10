@@ -11,6 +11,10 @@ export type Message = {
   requests_consent: boolean;
 };
 
+export type ConsentStatus = "given" | "declined" | null;
+export type Consent = { status: ConsentStatus; text: string };
+export type ConsentChoice = { decision: "given"; email: string } | { decision: "declined" };
+
 export type Turn = { turn_id: string; status: string; reply: Message };
 
 const enc = encodeURIComponent;
@@ -25,6 +29,10 @@ export const publicApi = {
     request<{ id: string }>("POST", "/public/conversations", token),
   messages: (token: string, conversationId: string) =>
     request<Message[]>("GET", `/public/conversations/${enc(conversationId)}/messages`, token),
+  consent: (token: string, conversationId: string) =>
+    request<Consent>("GET", `/public/conversations/${enc(conversationId)}/consent`, token),
+  decideConsent: (token: string, conversationId: string, choice: ConsentChoice) =>
+    request<Consent>("POST", `/public/conversations/${enc(conversationId)}/consent`, token, choice),
   send: (token: string, conversationId: string, clientMessageId: string, text: string) =>
     request<Turn>("POST", `/public/conversations/${enc(conversationId)}/messages`, token, {
       client_message_id: clientMessageId,

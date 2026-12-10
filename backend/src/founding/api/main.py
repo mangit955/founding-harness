@@ -1,15 +1,16 @@
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
-from founding.api.routers import health, org, public_chat
+from founding.api.routers import health, org, public_chat, sdr
 from founding.api.web import mount_web
-from founding.apps import build_catalog
+from founding.apps import build_catalog, build_jobs
 from founding.core.db import NotFound, get_sessionmaker
 from founding.core.identity import AccessDenied, StaffTokenVerifier, jwks_verifier
 from founding.core.inference import build_model
+from founding.core.jobs import ProcrastinateQueue
 from founding.core.knowledge.embedding import get_embedder
 from founding.core.settings import get_settings
 from founding.core.telemetry import configure_logging, get_logger
@@ -35,19 +36,22 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        if getattr(app.state, "runtime", None) is None:
-            app.state.runtime = TurnRuntime(
-                catalog=build_catalog(),
-                sessions=get_sessionmaker(),
-                embedder=get_embedder(),
-                model_factory=build_model,
-            )
-        async with get_sessionmaker()() as session:
-            interrupted = await mark_stale_turns_interrupted(session)
-            await session.commit()
-        if interrupted:
-            log.warning("stale_turns_interrupted", count=interrupted)
-        yield
+        async with AsyncExitStack() as stack:
+            if getattr(app.state, "runtime", None) is None:
+                jobs = await stack.enter_async_context(build_jobs().open_async())
+                app.state.runtime = TurnRuntime(
+                    catalog=build_catalog(),
+                    sessions=get_sessionmaker(),
+                    embedder=get_embedder(),
+                    model_factory=build_model,
+                    jobs=ProcrastinateQueue(jobs),
+                )
+            async with get_sessionmaker()() as session:
+                interrupted = await mark_stale_turns_interrupted(session)
+                await session.commit()
+            if interrupted:
+                log.warning("stale_turns_interrupted", count=interrupted)
+            yield
 
     app = FastAPI(title="Founding Harness", version="0.1.0", lifespan=lifespan)
     if runtime is not None:
@@ -60,6 +64,7 @@ def create_app(
     app.include_router(health.router)
     app.include_router(public_chat.router)
     app.include_router(org.router)
+    app.include_router(sdr.router)
     if not mount_web(app, settings.web_dir):
         log.info("web_app_not_built", web_dir=str(settings.web_dir))
     return app
