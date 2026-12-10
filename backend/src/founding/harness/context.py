@@ -35,6 +35,12 @@ CONSENT_STATE: dict[str | None, str] = {
 }
 
 
+CONSENT_EVENT: dict[str, str] = {
+    "given": "(consent form) I agree to be contacted by email.",
+    "declined": "(consent form) I decline to be contacted. Please don't contact me.",
+}
+
+
 def describe_state(consent_status: str | None, state: dict[str, Any]) -> str:
     lines = [f"Consent to be contacted: {CONSENT_STATE.get(consent_status, consent_status)}"]
     if state:

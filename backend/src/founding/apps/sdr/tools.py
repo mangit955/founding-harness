@@ -96,10 +96,16 @@ async def save_lead(ctx: RunContext[TurnDeps]) -> str:
     deps = ctx.deps
     async with deps.sessions() as session:
         conversation = await _own_conversation(session, deps)
+        if conversation.consent_status == "declined":
+            raise ToolRefused(
+                "The Visitor declined to be contacted, so no lead is saved and nobody will "
+                "follow up. Never say that anyone will contact them; answer their latest message."
+            )
         if conversation.consent_status != "given" or conversation.consent_email is None:
             raise ToolRefused(
-                "The Visitor has not given consent through the consent form, so no lead can be "
-                "saved. If follow-up is appropriate, set requests_consent to true and ask."
+                "The Visitor has not given consent through the consent form, so no lead is "
+                "saved and nobody will follow up yet. Never say that anyone will contact them. "
+                "If follow-up is appropriate, set requests_consent to true and ask."
             )
         lead_id, revision = await upsert_lead(session, conversation)
         await session.commit()
@@ -147,9 +153,10 @@ LEAD_QUALIFICATION = SkillSpec(
         "requests_consent = true and no document search, and ask in one sentence whether a "
         "solutions engineer may follow up by email. The chat shows a consent form that collects "
         "the email, so never ask the Visitor to type their email.\n"
-        "When the conversation state says consent was given, call save_lead once and confirm "
-        "that a solutions engineer will be in touch. When consent was declined, keep helping and "
-        "do not ask again."
+        "Call save_lead only when the conversation state says consent was given; then confirm "
+        "that a solutions engineer will be in touch. When consent was declined, never call "
+        "save_lead, never say anyone will contact them, do not ask again, and answer the "
+        "Visitor's latest message as support."
     ),
     required_tools=("record_requirements", "save_lead"),
 )

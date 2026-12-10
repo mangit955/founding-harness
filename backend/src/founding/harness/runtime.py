@@ -25,7 +25,13 @@ from founding.core.telemetry import get_logger
 from founding.harness.agents import AgentVersion
 from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
-from founding.harness.context import Role, build_instructions, describe_state, history_messages
+from founding.harness.context import (
+    CONSENT_EVENT,
+    Role,
+    build_instructions,
+    describe_state,
+    history_messages,
+)
 from founding.harness.conversations import (
     FINISHED_TURN_STATUSES,
     Conversation,
@@ -150,7 +156,7 @@ class TurnRuntime:
                     session, conversation, version, config, client_message_id, text
                 )
 
-            history = await _history(session, conversation.id, turn.id, policy.max_history_messages)
+            history = await _history(session, conversation, turn.id, policy.max_history_messages)
             state = describe_state(conversation.consent_status, conversation.state)
             await session.commit()
             return _StartedTurn(turn.id, conversation.org_id, config, history, state)
@@ -344,17 +350,22 @@ async def _new_turn(
 
 
 async def _history(
-    session: AsyncSession, conversation_id: UUID, current_turn_id: UUID, limit: int
+    session: AsyncSession, conversation: Conversation, current_turn_id: UUID, limit: int
 ) -> list[tuple[Role, str]]:
     if limit == 0:
         return []
     current_created_at = select(Turn.created_at).where(Turn.id == current_turn_id).scalar_subquery()
-    earlier = messages_in_order(conversation_id).where(
+    earlier = messages_in_order(conversation.id).where(
         Turn.created_at < current_created_at,
         Turn.status.in_(FINISHED_TURN_STATUSES),
     )
     rows = list(await session.scalars(earlier))[-limit:]
-    return [(message.role, message.content) for message in rows]
+    history: list[tuple[Role, str]] = [(message.role, message.content) for message in rows]
+    decided_at = conversation.consent_at
+    if conversation.consent_status in CONSENT_EVENT and decided_at is not None:
+        before = sum(1 for message in rows if message.created_at <= decided_at)
+        history.insert(before, ("user", CONSENT_EVENT[conversation.consent_status]))
+    return history
 
 
 async def _stored_result(

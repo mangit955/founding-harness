@@ -1,15 +1,18 @@
 from pathlib import Path
 from uuid import UUID
 
+from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.models.function import AgentInfo
 from sqlalchemy import select
 
 from founding.apps.sdr.leads import Escalation, Lead
 from founding.apps.sdr.summary import SUMMARIZE_TASK, summary_lock
 from founding.core.db import get_sessionmaker
 from founding.harness.consent import CONSENT_TEXT
+from founding.harness.context import CONSENT_EVENT
 from founding.harness.conversations import Conversation, ToolCall
 from tests.conftest import ChatClientFactory, SeededOrg, sdr_config, seed_org, start_chat
-from tests.fakes import RecordingQueue
+from tests.fakes import RecordingQueue, ScriptedModel, user_prompts
 from tests.sdr_script import Step, consent, say, scripted
 
 DEMO = "We're a fintech running on Postgres and we'd like a demo"
@@ -190,6 +193,31 @@ async def test_declining_consent_keeps_support_going_and_saves_nothing(
     assert answered["status"] == "completed"
     assert await calls_of(answered["turn_id"]) == [("save_lead", "denied")]
     assert await leads_of(fluxgate) == []
+    async with get_sessionmaker()() as session:
+        refusal = await session.scalar(
+            select(ToolCall.detail).where(ToolCall.turn_id == UUID(answered["turn_id"]))
+        )
+    assert refusal is not None and "declined" in refusal and "Never say" in refusal
+
+
+async def test_the_consent_click_reaches_the_model_as_a_visitor_event_in_order(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    script = scripted(SCRIPT)
+    seen: list[list[str]] = []
+
+    def run(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append(user_prompts(messages))
+        return script._function(messages, info)
+
+    later = "How do I rotate my API key?"
+    async with chat_client(ScriptedModel(run)) as http:
+        headers, conversation_id = await start_chat(http, fluxgate)
+        await say(http, headers, conversation_id, DEMO, "m1")
+        await consent(http, headers, conversation_id, "declined")
+        await say(http, headers, conversation_id, later, "m2")
+
+    assert seen[-1] == [DEMO, CONSENT_EVENT["declined"], later]
 
 
 async def test_record_requirements_keeps_only_facts_quoted_from_the_visitor(
