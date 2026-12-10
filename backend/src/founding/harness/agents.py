@@ -69,34 +69,50 @@ async def find_live_agent(
     return None if row is None else (row[0], row[1])
 
 
-async def upsert_live_agent(
+async def get_or_create_agent(
     session: AsyncSession, org_id: UUID, slug: str, config: AgentConfig
-) -> AgentVersion:
-    """Create or update an Agent so its Live Version holds `config`. Unchanged config: no-op."""
+) -> Agent:
     agent = await session.scalar(select(Agent).where(Agent.org_id == org_id, Agent.slug == slug))
     if agent is None:
-        agent = Agent(org_id=org_id, slug=slug, name=config.name, draft_config={})
+        agent = Agent(
+            org_id=org_id, slug=slug, name=config.name, draft_config=config.model_dump(mode="json")
+        )
         session.add(agent)
         await session.flush()
+    return agent
 
-    digest = config_hash(config)
-    if agent.live_version_id is not None:
-        live = await session.get(AgentVersion, agent.live_version_id)
-        if live is not None and live.config_hash == digest:
-            return live
 
+async def freeze_version(session: AsyncSession, agent: Agent, config: AgentConfig) -> AgentVersion:
+    """Store `config` as the Agent's next Version. It isn't live until it is published."""
     last_number = await session.scalar(
         select(func.max(AgentVersion.number)).where(AgentVersion.agent_id == agent.id)
     )
     version = AgentVersion(
-        org_id=org_id,
+        org_id=agent.org_id,
         agent_id=agent.id,
         number=(last_number or 0) + 1,
         config=config.model_dump(mode="json"),
-        config_hash=digest,
+        config_hash=config_hash(config),
     )
     session.add(version)
     await session.flush()
+    return version
+
+
+async def upsert_live_agent(
+    session: AsyncSession, org_id: UUID, slug: str, config: AgentConfig
+) -> AgentVersion:
+    """Create or update an Agent so its Live Version holds `config`. Unchanged config: no-op.
+
+    Used by the seed command only. Slice 4 puts evaluation and Approval before publishing.
+    """
+    agent = await get_or_create_agent(session, org_id, slug, config)
+    if agent.live_version_id is not None:
+        live = await session.get_one(AgentVersion, agent.live_version_id)
+        if live.config_hash == config_hash(config):
+            return live
+
+    version = await freeze_version(session, agent, config)
     agent.name = config.name
     agent.draft_config = config.model_dump(mode="json")
     agent.live_version_id = version.id

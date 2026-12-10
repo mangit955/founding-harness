@@ -22,7 +22,7 @@ from founding.core.identity import Org, Principal
 from founding.core.inference import build_model
 from founding.core.knowledge.embedding import get_embedder
 from founding.core.settings import get_settings
-from founding.harness.agents import upsert_live_agent
+from founding.harness.agents import freeze_version, get_or_create_agent
 from founding.harness.builtin import MODELS
 from founding.harness.config import AgentConfig
 from founding.harness.conversations import Turn, start_conversation
@@ -75,10 +75,11 @@ async def run_model(runtime: TurnRuntime, base: AgentConfig, model_id: str, runs
         org = await session.scalar(select(Org).where(Org.slug == "fluxgate"))
         if org is None:
             raise SystemExit("run `founding seed` first")
+        # A Version that is never published: Visitors can't reach it through the public API.
         slug = "compare-" + model_id.replace("/", "-").replace(":", "-").replace(".", "-")[:50]
-        version = await upsert_live_agent(
-            session, org.id, slug, base.model_copy(update={"model": model_id})
-        )
+        config = base.model_copy(update={"model": model_id})
+        agent = await get_or_create_agent(session, org.id, slug, config)
+        version = await freeze_version(session, agent, config)
         await session.commit()
 
     passed = total = 0
