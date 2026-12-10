@@ -1,6 +1,7 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
@@ -13,6 +14,7 @@ Judge = Callable[[str, list[str]], Awaitable[tuple[bool, str]]]
 
 @dataclass
 class TurnOutcome:
+    turn_id: UUID
     conversation: int
     message: str
     reply: AgentReply

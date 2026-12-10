@@ -244,7 +244,9 @@ class TurnRuntime:
             if error_code == "internal_error":
                 log.exception("turn_crashed", turn_id=str(deps.turn_id))
             else:
-                log.warning("turn_failed", turn_id=str(deps.turn_id), error=error_code)
+                log.warning(
+                    "turn_failed", turn_id=str(deps.turn_id), error=error_code, detail=str(error)
+                )
             grounding = Grounding.NOT_FOUND if deps.retrieval_failed else Grounding.NOT_APPLICABLE
             return AgentReply(message=FALLBACK_MESSAGE, grounding=grounding), None, error_code
 

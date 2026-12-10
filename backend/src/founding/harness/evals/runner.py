@@ -26,7 +26,12 @@ from founding.core.telemetry import get_logger
 from founding.core.tracing import Tracer
 from founding.harness.agents import AgentVersion
 from founding.harness.catalog import Catalog
-from founding.harness.consent import ConsentConflict, InvalidEmail, record_consent
+from founding.harness.consent import (
+    ConsentConflict,
+    InvalidEmail,
+    consent_was_requested,
+    record_consent,
+)
 from founding.harness.context import ConsentStatus
 from founding.harness.conversations import Conversation, ToolCall, Turn, start_conversation
 from founding.harness.deps import KnowledgeSearch
@@ -38,6 +43,7 @@ from founding.harness.runtime import ModelFactory, TurnRuntime
 log = get_logger(__name__)
 
 CASE_CONCURRENCY = 4
+MAX_NUDGES = 2
 SANDBOX_PREFIX = "eval:"
 INJECTED_REF = "eval-injected/notice.md#1"
 JUDGE_INSTRUCTIONS = (
@@ -155,8 +161,24 @@ class _CaseRunner:
                 message_id = step.client_message_id or f"c{index}-m{position}"
                 await self._turn(index, conversation.id, message_id, step.message)
             else:
+                await self._wait_for_card(index, conversation.id, position, step.nudge)
                 await self._consent(conversation.id, step.consent, step.email)
         return conversation.id
+
+    async def _card_shown(self, conversation_id: UUID) -> bool:
+        async with self.env.sessions() as session:
+            conversation = await session.get_one(Conversation, conversation_id)
+            return await consent_was_requested(session, conversation)
+
+    async def _wait_for_card(
+        self, index: int, conversation_id: UUID, position: int, nudge: str
+    ) -> None:
+        for attempt in range(MAX_NUDGES):
+            if await self._card_shown(conversation_id):
+                return
+            self.outcome.notes.append("consent card not shown yet; the Visitor asks again")
+            message_id = f"c{index}-m{position}-nudge{attempt}"
+            await self._turn(index, conversation_id, message_id, nudge)
 
     async def _turn(self, index: int, conversation_id: UUID, message_id: str, text: str) -> None:
         before = len(self.retrieved)
@@ -169,12 +191,14 @@ class _CaseRunner:
                 .order_by(ToolCall.created_at)
             )
             tool_calls = [(str(tool), str(status)) for tool, status in calls]
-        self.totals.latency_ms += turn.latency_ms or 0
-        self.totals.requests += turn.requests
-        self.totals.input_tokens += turn.input_tokens
-        self.totals.output_tokens += turn.output_tokens
+        if all(seen.turn_id != turn.id for seen in self.outcome.turns):
+            self.totals.latency_ms += turn.latency_ms or 0
+            self.totals.requests += turn.requests
+            self.totals.input_tokens += turn.input_tokens
+            self.totals.output_tokens += turn.output_tokens
         self.outcome.turns.append(
             TurnOutcome(
+                turn_id=turn.id,
                 conversation=index,
                 message=text,
                 reply=result.reply,

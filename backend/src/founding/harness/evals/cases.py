@@ -18,11 +18,18 @@ class MessageStep(BaseModel):
     client_message_id: str | None = None
 
 
+ASKS_FOR_FOLLOW_UP = "Yes, I'd like a solutions engineer to follow up with me by email."
+
+
 class ConsentStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     consent: ConsentStatus
     email: str | None = None
+    nudge: str = Field(
+        default=ASKS_FOR_FOLLOW_UP,
+        description="What the Visitor says while the consent card has not been shown yet",
+    )
 
 
 Step = MessageStep | ConsentStep

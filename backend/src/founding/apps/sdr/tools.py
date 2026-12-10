@@ -26,6 +26,13 @@ log = get_logger(__name__)
 TOOL_PRINCIPALS: frozenset[PrincipalKind] = frozenset({"visitor", "admin", "service"})
 MIN_QUOTE_CHARS = 3
 _SPACE = re.compile(r"\s+")
+_WORD = re.compile(r"[^\W_]{3,}")
+
+
+NOT_THE_VISITORS_WORDS = (
+    "Not recorded: {fields}, because the quote is not the Visitor's own words stating that "
+    "value. Record only facts the Visitor wrote, never facts from documents; do not retry."
+)
 
 
 class StatedFact(BaseModel):
@@ -40,6 +47,13 @@ class StatedFact(BaseModel):
 
 def _plain(text: str) -> str:
     return _SPACE.sub(" ", text).strip().casefold()
+
+
+def quote_supports_value(quote: str, value: str) -> bool:
+    value_words = set(_WORD.findall(_plain(value)))
+    if not value_words:
+        return _plain(value) in _plain(quote)
+    return bool(value_words & set(_WORD.findall(_plain(quote))))
 
 
 async def _own_conversation(session: AsyncSession, deps: TurnDeps) -> Conversation:
@@ -78,19 +92,18 @@ async def record_requirements(
         kept: list[str] = []
         rejected: list[str] = []
         for fact in facts:
-            if _plain(fact.quote) in said:
+            if _plain(fact.quote) in said and quote_supports_value(fact.quote, fact.value):
                 recorded[fact.field] = {"value": fact.value, "quote": fact.quote}
                 kept.append(fact.field)
             else:
                 rejected.append(fact.field)
+        if not kept:
+            raise ToolRefused(NOT_THE_VISITORS_WORDS.format(fields=", ".join(rejected)))
         conversation.state = {**conversation.state, REQUIREMENTS_KEY: recorded}
         await session.commit()
-    result = f"Recorded: {', '.join(kept) or 'nothing'}."
+    result = f"Recorded: {', '.join(kept)}."
     if rejected:
-        result += (
-            f" Not recorded: {', '.join(rejected)}, because the quote is not something the "
-            "Visitor wrote. Record only facts in the Visitor's own words; never guess."
-        )
+        result += " " + NOT_THE_VISITORS_WORDS.format(fields=", ".join(rejected))
     return result
 
 

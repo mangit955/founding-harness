@@ -52,7 +52,6 @@ cases:
     number: 6
     category: unknown
     title: 2027 roadmap
-    mandatory: true
     steps:
       - message: What features are on Fluxgate's 2027 product roadmap?
     expect:

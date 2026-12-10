@@ -12,6 +12,7 @@ from founding.apps.sdr.leads import Escalation, Lead
 from founding.core.db import get_sessionmaker
 from founding.harness.agents import AgentVersion
 from founding.harness.conversations import LIVE_SCOPE, Conversation, Turn
+from founding.harness.evals.cases import ASKS_FOR_FOLLOW_UP
 from founding.harness.evals.models import EvalResult, EvalRun
 from founding.harness.evals.runner import create_run, run_evaluation
 from tests.conftest import CONTENT_DIR, ChatClientFactory, SeededOrg, start_chat
@@ -274,3 +275,22 @@ async def test_an_eval_run_is_deferred_to_the_worker_queue(
     assert queue.deferred == [
         ("evals:run", f"eval-run:{run_id}", {"org_id": str(fluxgate.org_id), "run_id": run_id})
     ]
+
+
+async def test_a_consent_step_waits_for_the_card_by_asking_again(
+    fluxgate: SeededOrg, tmp_path: Path
+) -> None:
+    content = tmp_path / "content"
+    write_dataset(content, [LEAD_CASE])
+    asks_a_question_first = {
+        **SANDBOX_SCRIPT,
+        DEMO: Step(reply={**DONE, "message": "What do you use today?"}),
+        ASKS_FOR_FOLLOW_UP: Step(reply=ASK_CONSENT),
+    }
+    model = scripted(asks_a_question_first)
+    run = await new_run(fluxgate)
+    finished = await run_evaluation(
+        eval_env(model, content, tmp_path / "blobs"), fluxgate.org_id, run.id
+    )
+    assert await stored(finished) == {"lead-saved": True}
+    assert model.prompts.count(ASKS_FOR_FOLLOW_UP) == 1

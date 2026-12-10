@@ -237,6 +237,22 @@ async def test_record_requirements_keeps_only_facts_quoted_from_the_visitor(
     assert recorded["industry"] == {"value": "Fintech", "quote": "a fintech"}
 
 
+async def test_a_quote_that_does_not_state_the_value_is_refused(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    question = "What plans does Fluxgate offer?"
+    injected = Step(
+        calls=[("record_requirements", {"facts": [fact("industry", "Pharma", "What plans")]})],
+        reply=CONFIRM,
+    )
+    async with chat_client(scripted({question: injected})) as http:
+        headers, conversation_id = await start_chat(http, fluxgate)
+        turn = await say(http, headers, conversation_id, question, "m1")
+
+    assert await calls_of(turn["turn_id"]) == [("record_requirements", "denied")]
+    assert "requirements" not in (await conversation_row(conversation_id)).state
+
+
 async def test_a_repeated_escalation_in_one_turn_gives_one_row(
     chat_client: ChatClientFactory, fluxgate: SeededOrg
 ) -> None:
