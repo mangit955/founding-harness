@@ -1,12 +1,3 @@
-"""Operator CLI.
-
-    founding migrate                         apply database migrations
-    founding seed                            create the Fluxgate Org, its docs and its Agent
-    founding ingest ORG SOURCE DIRECTORY     (re)load a folder of markdown into a Knowledge Source
-
-Every command is safe to run again: unchanged data is left alone.
-"""
-
 import argparse
 import asyncio
 from pathlib import Path
@@ -51,7 +42,6 @@ async def ingest(org_slug: str, source_slug: str, directory: Path) -> None:
 
 
 async def seed() -> None:
-    """The demo data: Org "fluxgate", Knowledge Source "fluxgate-docs" and Agent "sdr"."""
     content = get_settings().content_dir
     config = load_agent_config(content / "agents" / "fluxgate-sdr.yaml")
     errors = build_catalog().validate_config(config)

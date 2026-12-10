@@ -1,5 +1,3 @@
-"""denial_reason: the gate's decision for one Tool call, checked outside the model."""
-
 from uuid import uuid4
 
 from founding.apps import build_catalog
@@ -33,7 +31,11 @@ def catalog_with_admin_tool() -> Catalog:
     catalog = build_catalog()
     catalog.add_tool(
         ToolSpec(
-            "publish_agent", lambda: None, side_effect=True, allowed_principals=frozenset({"admin"})
+            "publish_agent",
+            lambda: None,
+            "Publish.",
+            side_effect=True,
+            allowed_principals=frozenset({"admin"}),
         )
     )
     return catalog
@@ -66,6 +68,7 @@ def test_preconditions_are_checked() -> None:
         ToolSpec(
             "save_lead",
             lambda: None,
+            "Save a lead.",
             side_effect=True,
             allowed_principals=frozenset({"visitor"}),
             precondition=lambda _deps: "consent has not been given",

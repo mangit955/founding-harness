@@ -1,6 +1,3 @@
-# The Fluxgate website assistant (support and sales development).
-# Loaded by `founding seed` into Org "fluxgate", Agent "sdr". Validated against the Catalog.
-# Slice 3 adds the lead_qualification and escalation Skills and their Tools.
 name: Fluxgate Assistant
 description: The assistant on the Fluxgate website. Answers product, pricing and support questions.
 model: google/gemini-2.5-flash-lite

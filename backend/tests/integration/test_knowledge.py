@@ -1,5 +1,3 @@
-"""Knowledge ingestion and search against a real Postgres + pgvector database."""
-
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -35,7 +33,6 @@ async def test_ingest_is_idempotent_and_tracks_changes(migrated_db: None, tmp_pa
         assert (changed.updated, changed.removed) == (1, 1)
         texts = list(await session.scalars(select(Chunk.text).where(Chunk.org_id == org.id)))
         assert texts == ["Growth costs $549 per month."]
-        # The original file is kept in the blob store.
         assert blobs.get(f"knowledge/{org.id}/docs/pricing.md") == PRICING_V2
 
 
@@ -59,4 +56,4 @@ async def test_search_never_crosses_orgs_or_unlisted_sources(
         assert await search(session, embedder, org_a.id, [], "anything") == []
 
         count = await session.scalar(select(func.count()).where(Chunk.org_id == org_b.id))
-        assert count == 1  # org B's chunk exists; it just never shows up for org A
+        assert count == 1

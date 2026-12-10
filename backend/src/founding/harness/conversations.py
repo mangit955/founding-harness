@@ -1,12 +1,5 @@
-"""Conversations, Turns, Messages and Tool calls: the record of everything an Agent did.
-
-A Turn is one user message and the Agent's reply. Its `client_message_id` is unique within the
-Conversation, so a client that resends the same message gets the stored reply, not a second Turn.
-Messages are always ordered by their Turn (oldest first), then the user's before the Agent's.
-"""
-
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import (
@@ -29,7 +22,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 from founding.core.db import Base, IdMixin, TimestampMixin
 from founding.core.identity import Principal
 from founding.harness.agents import Agent
+from founding.harness.context import Role
+from founding.harness.deps import ToolCallStatus
 from founding.harness.reply import AgentReply, Grounding
+
+Channel = Literal["live", "playground", "eval"]
+TurnStatus = Literal["running", "completed", "failed", "interrupted"]
+FinishedTurnStatus = Literal["completed", "failed"]
+FINISHED_TURN_STATUSES: tuple[FinishedTurnStatus, ...] = ("completed", "failed")
 
 
 class Conversation(IdMixin, TimestampMixin, Base):
@@ -37,10 +37,9 @@ class Conversation(IdMixin, TimestampMixin, Base):
 
     org_id: Mapped[UUID] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     agent_id: Mapped[UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), index=True)
-    # The Version is fixed when the Conversation starts; a later Publication doesn't change it.
     version_id: Mapped[UUID] = mapped_column(ForeignKey("agent_versions.id"))
-    channel: Mapped[str] = mapped_column(String(16))  # live | playground | eval
-    visitor_id: Mapped[str] = mapped_column(String(64))  # the token subject that owns it
+    channel: Mapped[Channel] = mapped_column(String(16))
+    visitor_id: Mapped[str] = mapped_column(String(64))
 
 
 class Turn(IdMixin, Base):
@@ -53,14 +52,11 @@ class Turn(IdMixin, Base):
     )
     version_id: Mapped[UUID] = mapped_column(ForeignKey("agent_versions.id"))
     client_message_id: Mapped[str] = mapped_column(String(100))
-    status: Mapped[str] = mapped_column(String(16))  # running | completed | failed | interrupted
+    status: Mapped[TurnStatus] = mapped_column(String(16))
     model: Mapped[str] = mapped_column(String(200))
-    # created_at orders the Turns of a Conversation. clock_timestamp() is the moment of the
-    # INSERT (after the conversation lock), unlike now(), which is when the transaction began.
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
-    # started_at moves when an interrupted Turn is run again.
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     latency_ms: Mapped[int | None] = mapped_column(Integer)
@@ -79,7 +75,7 @@ class Message(IdMixin, TimestampMixin, Base):
         ForeignKey("conversations.id", ondelete="CASCADE"), index=True
     )
     turn_id: Mapped[UUID] = mapped_column(ForeignKey("turns.id", ondelete="CASCADE"))
-    role: Mapped[str] = mapped_column(String(16))  # user | assistant
+    role: Mapped[Role] = mapped_column(String(16))
     content: Mapped[str] = mapped_column(Text)
     citations: Mapped[list[str]] = mapped_column(JSONB, default=list)
     intent: Mapped[str | None] = mapped_column(String(64))
@@ -93,10 +89,18 @@ class ToolCall(IdMixin, TimestampMixin, Base):
     org_id: Mapped[UUID] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     turn_id: Mapped[UUID] = mapped_column(ForeignKey("turns.id", ondelete="CASCADE"), index=True)
     tool: Mapped[str] = mapped_column(String(64))
-    args: Mapped[dict[str, Any]] = mapped_column(JSONB)  # redacted
-    status: Mapped[str] = mapped_column(String(16))  # ok | denied | error
+    args: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    status: Mapped[ToolCallStatus] = mapped_column(String(16))
     detail: Mapped[str | None] = mapped_column(Text)
     latency_ms: Mapped[int] = mapped_column(Integer)
+
+
+def finished_status(turn: Turn) -> FinishedTurnStatus | None:
+    match turn.status:
+        case "completed" | "failed":
+            return turn.status
+        case _:
+            return None
 
 
 class ConversationNotFound(Exception):
@@ -104,11 +108,10 @@ class ConversationNotFound(Exception):
 
 
 class AgentNotLive(Exception):
-    """The Agent doesn't exist for this Org, or has no Live Version yet."""
+    pass
 
 
 async def start_live_conversation(session: AsyncSession, principal: Principal) -> Conversation:
-    """A new Conversation with the Visitor's Agent, pinned to its current Live Version."""
     agent = await session.get(Agent, principal.agent_id)
     if agent is None or agent.org_id != principal.org_id or agent.live_version_id is None:
         raise AgentNotLive(str(principal.agent_id))
@@ -116,7 +119,7 @@ async def start_live_conversation(session: AsyncSession, principal: Principal) -
 
 
 async def start_conversation(
-    session: AsyncSession, principal: Principal, version_id: UUID, channel: str = "live"
+    session: AsyncSession, principal: Principal, version_id: UUID, channel: Channel = "live"
 ) -> Conversation:
     assert principal.agent_id is not None
     conversation = Conversation(
@@ -134,11 +137,6 @@ async def start_conversation(
 async def get_own_conversation(
     session: AsyncSession, principal: Principal, conversation_id: UUID, lock: bool = False
 ) -> Conversation:
-    """The Conversation, if this Visitor owns it. Anything else looks like "not found".
-
-    lock=True holds a row lock until the transaction ends, so requests for the same
-    Conversation take turns (one waits for the other) instead of racing.
-    """
     query = select(Conversation).where(
         Conversation.id == conversation_id,
         Conversation.org_id == principal.org_id,
@@ -154,7 +152,6 @@ async def get_own_conversation(
 
 
 def messages_in_order(conversation_id: UUID) -> Select[Message]:
-    """All Messages of a Conversation: by Turn, oldest first; in a Turn, the user's first."""
     user_first = case((Message.role == "user", 0), else_=1)
     return (
         select(Message)
@@ -168,17 +165,12 @@ async def list_messages(session: AsyncSession, conversation: Conversation) -> li
     return list(await session.scalars(messages_in_order(conversation.id)))
 
 
-# A Turn can't legitimately run longer than this: the policy timeout is at most 120 seconds.
 STALE_TURN_SECONDS = 300
 
 
 async def mark_stale_turns_interrupted(
     session: AsyncSession, older_than_s: int = STALE_TURN_SECONDS
 ) -> int:
-    """Turns still 'running' long after any timeout died with a crashed process.
-
-    Marking them 'interrupted' lets the client resend the same message and get a fresh Turn.
-    """
     result = await session.execute(
         update(Turn)
         .where(
@@ -191,7 +183,6 @@ async def mark_stale_turns_interrupted(
 
 
 def reply_from_message(message: Message) -> AgentReply:
-    """Rebuild the Agent's reply from its stored assistant Message."""
     return AgentReply(
         message=message.content,
         citations=message.citations,

@@ -1,19 +1,15 @@
-"""Alembic environment: runs migrations with the app's own database URL and models."""
-
 import asyncio
 
 from alembic import context
 from sqlalchemy.ext.asyncio import create_async_engine
 
-# Migrations are a composition root (like api and cli): they import every layer's tables.
-# Importing these modules registers their tables on Base.metadata (the imports look unused).
-import founding.core.identity
-import founding.core.knowledge.models
-import founding.harness.agents
-import founding.harness.conversations  # noqa: F401
+from founding.core import identity
 from founding.core.db import Base
+from founding.core.knowledge import models as knowledge_models
 from founding.core.settings import get_settings
+from founding.harness import agents, conversations
 
+MODULES_THAT_REGISTER_TABLES = (identity, knowledge_models, agents, conversations)
 target_metadata = Base.metadata
 
 

@@ -1,9 +1,3 @@
-"""Liveness and readiness probes.
-
-- /healthz: the process is up. Never touches dependencies, so a slow DB can't get the API restarted.
-- /readyz: the API can serve traffic: the DB answers and its schema is at the latest migration.
-"""
-
 from typing import Annotated, Literal
 
 from alembic.config import Config

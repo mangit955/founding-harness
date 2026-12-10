@@ -1,10 +1,3 @@
-"""knowledge agents conversations
-
-Revision ID: 8eee05a5c028
-Revises: d1ab18ece55c
-Create Date: 2026-12-10 13:44:58.936895
-"""
-
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -92,7 +85,6 @@ def upgrade() -> None:
         sa.UniqueConstraint("agent_id", "number", name=op.f("uq_agent_versions_agent_id_number")),
     )
     op.create_index(op.f("ix_agent_versions_org_id"), "agent_versions", ["org_id"], unique=False)
-    # agents and agent_versions point at each other, so this key is added once both exist.
     op.create_foreign_key(
         op.f("fk_agents_live_version_id_agent_versions"),
         "agents",

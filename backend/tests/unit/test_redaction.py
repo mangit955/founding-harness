@@ -13,7 +13,6 @@ from founding.core.telemetry import configure_logging, redact
         ("call +1 (415) 555-0134 today", "call [phone] today"),
         ("the Growth tier costs $499", "the Growth tier costs $499"),
         ("order 2026 shipped", "order 2026 shipped"),
-        # Ids are not phone numbers: log lines must keep them intact to stay traceable.
         (
             "turn 1faa4a0c-0533-4836-96aa-4721c950abcd finished",
             "turn 1faa4a0c-0533-4836-96aa-4721c950abcd finished",

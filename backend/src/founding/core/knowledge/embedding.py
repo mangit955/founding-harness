@@ -1,8 +1,3 @@
-"""Text embeddings, computed locally with fastembed (ONNX, no torch, no API key).
-
-`Embedder` is the seam: tests or a hosted embedding API can supply another implementation.
-"""
-
 import asyncio
 from functools import lru_cache
 from typing import Protocol
@@ -19,11 +14,9 @@ class Embedder(Protocol):
 
 class FastEmbedEmbedder:
     def __init__(self, model_name: str, cache_dir: str) -> None:
-        # Loading the model takes a second or two (and a download the first time), so do it once.
         self._model = TextEmbedding(model_name=model_name, cache_dir=cache_dir)
 
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        # Embedding is CPU work; run it in a thread so the event loop keeps serving requests.
         return await asyncio.to_thread(self._embed_passages, texts)
 
     async def embed_query(self, text: str) -> list[float]:

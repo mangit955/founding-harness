@@ -1,16 +1,17 @@
-"""search_knowledge wraps documents as untrusted data the model can cite."""
-
 import re
 from uuid import uuid4
 
 from pydantic_ai import RunContext
+from pydantic_ai.toolsets import FunctionToolset, WrapperToolset
 from pydantic_ai.usage import RunUsage
 
 from founding.core.identity import Principal
 from founding.core.knowledge.service import RetrievedChunk
-from founding.harness.builtin import DEFAULT_MODEL, search_knowledge
+from founding.harness.builtin import DEFAULT_MODEL, register_builtins, search_knowledge
+from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
 from founding.harness.deps import KnowledgeSearch, TurnDeps
+from founding.harness.gate import build_toolset
 
 HOSTILE = RetrievedChunk(
     ref="docs/evil.md#1",
@@ -40,11 +41,10 @@ async def test_a_document_cannot_close_its_own_tag() -> None:
         return [HOSTILE]
 
     output, deps = await run_search(hostile)
-    # Only the harness's own tags remain, however the document spells "document".
     assert len(re.findall(r"<\s*/\s*document", output, re.IGNORECASE)) == 1
     assert len(re.findall(r"<\s*document", output, re.IGNORECASE)) == 1
     assert output.endswith("</document>")
-    assert set(deps.retrieved) == {"docs/evil.md#1"}  # remembered, so it may be cited
+    assert set(deps.retrieved) == {"docs/evil.md#1"}
 
 
 async def test_a_failing_search_is_reported_to_the_model_not_raised() -> None:
@@ -53,3 +53,15 @@ async def test_a_failing_search_is_reported_to_the_model_not_raised() -> None:
 
     output, deps = await run_search(broken)
     assert "unavailable" in output and deps.retrieval_failed
+
+
+def test_the_model_sees_what_search_knowledge_is_for() -> None:
+    catalog = Catalog()
+    register_builtins(catalog)
+    toolset = build_toolset(catalog, ["search_knowledge"])
+    assert isinstance(toolset, WrapperToolset)
+    assert isinstance(toolset.wrapped, FunctionToolset)
+    definition = toolset.wrapped.tools["search_knowledge"].tool_def
+    assert "before answering any factual question" in (definition.description or "")
+    query = definition.parameters_json_schema["properties"]["query"]
+    assert "Growth plan price" in query["description"]

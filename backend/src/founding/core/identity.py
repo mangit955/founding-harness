@@ -1,8 +1,3 @@
-"""Identity: the Org tenant boundary, the Principal making a request, and Visitor tokens.
-
-Admin, Analyst and Service Identity authentication (Keycloak) arrives in slice 2.
-"""
-
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -41,12 +36,10 @@ async def get_or_create_org(session: AsyncSession, slug: str, name: str) -> Org:
 
 @dataclass(frozen=True)
 class Principal:
-    """Who is making a request. Every permission check starts from this."""
-
     kind: PrincipalKind
     org_id: UUID
-    subject: str  # visitor id, or the Keycloak user / client id
-    agent_id: UUID | None = None  # Visitors are limited to one Agent
+    subject: str
+    agent_id: UUID | None = None
 
 
 class InvalidToken(Exception):
@@ -57,10 +50,6 @@ _VISITOR_AUDIENCE = "founding:visitor"
 
 
 def issue_visitor_token(org_id: UUID, agent_id: UUID) -> str:
-    """Sign a short-lived token that lets one anonymous Visitor chat with one Agent.
-
-    Its subject is a new random visitor id, which ties Conversations to this Visitor.
-    """
     settings = get_settings()
     visitor_id = str(uuid4())
     now = datetime.now(UTC)

@@ -1,5 +1,3 @@
-"""FastAPI application factory. Routers stay thin: validate input, call lower layers."""
-
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -20,7 +18,6 @@ log = get_logger(__name__)
 
 
 def create_app(runtime: TurnRuntime | None = None) -> FastAPI:
-    """Build the app. Tests pass their own `runtime` (with a fake model) instead of the real one."""
     settings = get_settings()
     configure_logging(settings.log_level)
 

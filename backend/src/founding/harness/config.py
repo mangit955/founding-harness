@@ -1,9 +1,3 @@
-"""AgentConfig: everything that defines an Agent's behaviour, as one validated Pydantic model.
-
-The same model is used for the Draft, every frozen Version, the seed files and (later) Studio.
-Checks that need the Catalog (does this Tool exist?) live in `Catalog.validate_config`.
-"""
-
 from pathlib import Path
 
 import yaml
@@ -11,8 +5,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class ExecutionPolicy(BaseModel):
-    """Hard limits for one Turn and one Conversation, enforced by the runtime, not the model."""
-
     model_config = ConfigDict(extra="forbid")
 
     max_model_requests: int = Field(default=6, ge=1, le=20)
@@ -39,5 +31,4 @@ class AgentConfig(BaseModel):
 
 
 def load_agent_config(path: Path) -> AgentConfig:
-    """Read an AgentConfig from a YAML file, such as content/agents/fluxgate-sdr.yaml."""
     return AgentConfig.model_validate(yaml.safe_load(path.read_text()))

@@ -1,8 +1,3 @@
-"""Test setup: integration tests run against a real, freshly migrated Postgres database.
-
-The test database name gets a `_test` suffix so tests never touch development data.
-"""
-
 import os
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -53,8 +48,6 @@ async def client(migrated_db: None) -> AsyncIterator[AsyncClient]:
         yield http
 
 
-# --- Chat fixtures ---------------------------------------------------------------------------
-
 CONTENT_DIR = Path(__file__).resolve().parents[2] / "content"
 
 
@@ -67,7 +60,6 @@ class SeededOrg:
 
 
 async def seed_org(config: AgentConfig, blob_dir: Path) -> SeededOrg:
-    """A fresh Org (random slug) with the Fluxgate docs and one Agent. Uses FakeEmbedder."""
     from founding.cli import read_markdown_files
     from founding.core.db import get_sessionmaker
     from founding.core.identity import get_or_create_org
@@ -103,7 +95,6 @@ ChatClientFactory = Callable[..., AbstractAsyncContextManager[AsyncClient]]
 
 @pytest.fixture
 def chat_client(migrated_db: None) -> ChatClientFactory:
-    """`async with chat_client(model) as http:` gives an API client whose Agent uses `model`."""
     from founding.api.main import create_app
     from founding.apps import build_catalog
     from founding.core.db import get_sessionmaker
@@ -127,7 +118,6 @@ def chat_client(migrated_db: None) -> ChatClientFactory:
 
 
 async def start_chat(http: AsyncClient, org: SeededOrg) -> tuple[dict[str, str], str]:
-    """Get a Visitor token and start a Conversation. Returns (auth headers, conversation id)."""
     response = await http.post(f"/public/orgs/{org.org_slug}/agents/{org.agent_slug}/visitor-token")
     assert response.status_code == 200, response.text
     headers = {"Authorization": f"Bearer {response.json()['token']}"}

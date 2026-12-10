@@ -1,6 +1,3 @@
-// Typed client for the public chat API (backend: founding/api/routers/public_chat.py).
-// The types mirror the API's response models; keep them in step when those change.
-
 export type Citation = { ref: string; title: string; heading: string };
 
 export type Message = {
@@ -14,7 +11,8 @@ export type Message = {
 
 export type Turn = { turn_id: string; status: string; reply: Message };
 
-/** An HTTP error from the API, or `status: 0` when the request never got an answer. */
+export const NO_RESPONSE = 0;
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -38,11 +36,10 @@ async function request<T>(method: string, path: string, token?: string, body?: u
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, null, "Can't reach the server. Check your connection.");
+    throw new ApiError(NO_RESPONSE, null, "Can't reach the server. Check your connection.");
   }
   if (response.ok) return (await response.json()) as T;
 
-  // FastAPI errors look like {"detail": "text"} or {"detail": {"code", "message"}}.
   const detail = (await response.json().catch(() => null))?.detail;
   if (detail && typeof detail === "object" && "message" in detail) {
     throw new ApiError(response.status, detail.code ?? null, String(detail.message));

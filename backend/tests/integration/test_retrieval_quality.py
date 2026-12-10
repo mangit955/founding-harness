@@ -1,9 +1,3 @@
-"""Does the real embedding model (bge-small-en-v1.5) find the right Fluxgate document?
-
-This one test uses the real model, downloaded on first run (about 70 MB). PLAN.md assumed
-bge-small is good enough for ~12 short docs; this test is the check.
-"""
-
 from pathlib import Path
 
 from founding.cli import read_markdown_files

@@ -1,10 +1,3 @@
-"""Agents and their Versions.
-
-An Agent has one editable Draft and a pointer to its Live Version. A Version is a frozen copy of
-an AgentConfig with a content hash. Approval and Publication rules arrive in slice 4; until then
-`upsert_live_agent` (used by the seed command) publishes directly.
-"""
-
 import hashlib
 import json
 from uuid import UUID
@@ -28,7 +21,6 @@ class Agent(IdMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(100))
     draft_config: Mapped[dict[str, object]] = mapped_column(JSONB)
     draft_revision: Mapped[int] = mapped_column(Integer, default=1)
-    # use_alter: agents and agent_versions point at each other.
     live_version_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("agent_versions.id", use_alter=True, ondelete="SET NULL")
     )
@@ -49,13 +41,11 @@ class AgentVersion(IdMixin, TimestampMixin, Base):
 
 
 def config_hash(config: AgentConfig) -> str:
-    """Same config, same hash: key order and whitespace don't matter."""
     canonical = json.dumps(config.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 async def find_live_agent(session: AsyncSession, org_slug: str, agent_slug: str) -> Agent | None:
-    """The Agent, if it exists and has a Live Version (only those can talk to Visitors)."""
     return await session.scalar(
         select(Agent)
         .join(Org, Org.id == Agent.org_id)
@@ -77,7 +67,6 @@ async def get_or_create_agent(
 
 
 async def freeze_version(session: AsyncSession, agent: Agent, config: AgentConfig) -> AgentVersion:
-    """Store `config` as the Agent's next Version. It isn't live until it is published."""
     last_number = await session.scalar(
         select(func.max(AgentVersion.number)).where(AgentVersion.agent_id == agent.id)
     )
@@ -96,10 +85,6 @@ async def freeze_version(session: AsyncSession, agent: Agent, config: AgentConfi
 async def upsert_live_agent(
     session: AsyncSession, org_id: UUID, slug: str, config: AgentConfig
 ) -> AgentVersion:
-    """Create or update an Agent so its Live Version holds `config`. Unchanged config: no-op.
-
-    Used by the seed command only. Slice 4 puts evaluation and Approval before publishing.
-    """
     agent = await get_or_create_agent(session, org_id, slug, config)
     if agent.live_version_id is not None:
         live = await session.get_one(AgentVersion, agent.live_version_id)

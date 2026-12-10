@@ -1,9 +1,3 @@
-"""Inference: turns a Catalog model id into a PydanticAI model object.
-
-This is the one place that knows which provider serves a model. Today that is OpenRouter.
-A self-hosted, OpenAI-compatible server (vLLM, Ollama) would be another branch here.
-"""
-
 from pydantic_ai.models import Model
 from pydantic_ai.models.openrouter import OpenRouterModel
 from pydantic_ai.providers.openrouter import OpenRouterProvider
@@ -12,7 +6,7 @@ from founding.core.settings import get_settings
 
 
 class InferenceNotConfigured(RuntimeError):
-    """No provider key is set, so no model can be called."""
+    pass
 
 
 def build_model(model_id: str) -> Model:

@@ -1,8 +1,3 @@
-"""Database access: one async engine per process and a session factory.
-
-Every table inherits from `Base`. Repositories receive an `AsyncSession`; they never create engines.
-"""
-
 from collections.abc import AsyncIterator
 from datetime import datetime
 from functools import lru_cache
@@ -19,7 +14,6 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from founding.core.settings import get_settings
 
-# Deterministic constraint names keep Alembic migrations stable and readable.
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_label)s",
     "uq": "uq_%(table_name)s_%(column_0_N_name)s",
@@ -55,7 +49,6 @@ def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
 
 
 async def session_scope() -> AsyncIterator[AsyncSession]:
-    """FastAPI dependency: one session per request, committed by the caller."""
     async with get_sessionmaker()() as session:
         yield session
 

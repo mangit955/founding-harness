@@ -1,9 +1,3 @@
-"""Blob storage for artifacts: uploaded knowledge files, frozen Version exports, eval reports.
-
-`BlobStore` is the seam; `LocalBlobStore` writes to a directory (a Docker volume in compose).
-An S3-compatible store would implement the same two methods.
-"""
-
 import re
 from pathlib import Path
 from typing import Protocol
@@ -25,8 +19,6 @@ class LocalBlobStore:
         self._root = root.resolve()
 
     def _path(self, key: str) -> Path:
-        # Keys are plain relative paths; anything else (.., absolute paths) is rejected
-        # so a key can never escape the storage root.
         if not _KEY_PATTERN.fullmatch(key) or ".." in key.split("/"):
             raise InvalidBlobKey(key)
         return self._root / key
@@ -36,7 +28,7 @@ class LocalBlobStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_bytes(data)
-        tmp.replace(path)  # atomic rename: readers never see a half-written file
+        tmp.replace(path)
 
     def get(self, key: str) -> bytes:
         return self._path(key).read_bytes()

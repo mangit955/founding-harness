@@ -1,9 +1,3 @@
-"""The Catalog: the fixed, code-defined Tools, Skills and models an Agent may select from.
-
-Apps register their Tools and Skills here at startup, so the harness never imports app code.
-Nothing outside the Catalog can be configured: `validate_config` rejects unknown ids.
-"""
-
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -12,32 +6,31 @@ from founding.core.identity import PrincipalKind
 from founding.harness.config import AgentConfig
 from founding.harness.deps import TurnDeps
 
-# A precondition looks at the Turn and returns a reason to deny the call, or None to allow it.
 Precondition = Callable[[TurnDeps], str | None]
 
 
 @dataclass(frozen=True)
 class ToolSpec:
     id: str
-    # A PydanticAI tool function. Its first parameter is RunContext[TurnDeps].
     function: Callable[..., Any]
-    side_effect: bool  # True if it changes data (save a lead), False if it only reads
+    description: str
+    side_effect: bool
     allowed_principals: frozenset[PrincipalKind]
     precondition: Precondition | None = None
-    needs_knowledge_sources: bool = False  # the Agent must list at least one Knowledge Source
+    needs_knowledge_sources: bool = False
 
 
 @dataclass(frozen=True)
 class SkillSpec:
     id: str
-    guidance: str  # added to the instructions when an Agent uses this Skill
+    guidance: str
     required_tools: tuple[str, ...] = ()
-    requires_citations: bool = False  # replies marked "answered" must cite documents
+    requires_citations: bool = False
 
 
 @dataclass(frozen=True)
 class ModelSpec:
-    id: str  # the OpenRouter model id
+    id: str
     label: str
     free: bool = False
 
@@ -61,7 +54,6 @@ class Catalog:
         self.models[spec.id] = spec
 
     def validate_config(self, config: AgentConfig) -> list[str]:
-        """Return every problem with `config` against this Catalog; an empty list means valid."""
         errors: list[str] = []
         if config.model not in self.models:
             errors.append(f"unknown model: {config.model}")
