@@ -1,13 +1,15 @@
 import argparse
 import asyncio
 from pathlib import Path
+from uuid import UUID
 
+import yaml
 from alembic import command
 from alembic.config import Config
 
 from founding.apps import build_catalog
 from founding.core.db import get_sessionmaker
-from founding.core.identity import find_org, get_or_create_org
+from founding.core.identity import OrgIdMismatch, find_org, get_or_create_org
 from founding.core.knowledge.embedding import get_embedder
 from founding.core.knowledge.service import get_or_create_source, ingest_files
 from founding.core.settings import get_settings
@@ -41,6 +43,11 @@ async def ingest(org_slug: str, source_slug: str, directory: Path) -> None:
     print(f"{org_slug}/{source_slug}: {stats}")
 
 
+def read_seed_orgs(content: Path) -> list[tuple[UUID, str, str]]:
+    raw = yaml.safe_load((content / "orgs.yaml").read_text())
+    return [(UUID(org["id"]), org["slug"], org["name"]) for org in raw]
+
+
 async def seed() -> None:
     content = get_settings().content_dir
     config = load_agent_config(content / "agents" / "fluxgate-sdr.yaml")
@@ -49,13 +56,20 @@ async def seed() -> None:
         raise SystemExit("invalid agent config: " + "; ".join(errors))
 
     async with get_sessionmaker()() as session:
-        org = await get_or_create_org(session, "fluxgate", "Fluxgate")
-        org_id = org.id
+        for org_id, slug, name in read_seed_orgs(content):
+            try:
+                await get_or_create_org(session, slug, name, org_id)
+            except OrgIdMismatch as error:
+                raise SystemExit(
+                    f"{error}; reset the database with `docker compose down -v`"
+                ) from error
         await session.commit()
     await ingest("fluxgate", "fluxgate-docs", content / "fluxgate")
 
     async with get_sessionmaker()() as session:
-        version = await upsert_live_agent(session, org_id, "sdr", config)
+        fluxgate = await find_org(session, "fluxgate")
+        assert fluxgate is not None
+        version = await upsert_live_agent(session, fluxgate.id, "sdr", config)
         await session.commit()
     print(f"fluxgate/sdr: live version {version.number}")
 
@@ -64,7 +78,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="founding")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("migrate", help="apply database migrations")
-    sub.add_parser("seed", help="load the Fluxgate demo org, docs and agent")
+    sub.add_parser("seed", help="load the demo Orgs, Fluxgate docs and agent")
     ingest_parser = sub.add_parser("ingest", help="load markdown files into a knowledge source")
     ingest_parser.add_argument("org")
     ingest_parser.add_argument("source")

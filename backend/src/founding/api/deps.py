@@ -1,23 +1,64 @@
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from founding.core.identity import InvalidToken, Principal, verify_visitor_token
+from founding.core.identity import (
+    AccessDenied,
+    IdentityProviderUnavailable,
+    InvalidToken,
+    Permission,
+    Principal,
+    StaffTokenVerifier,
+    verify_visitor_token,
+)
 from founding.harness.runtime import TurnRuntime
 
 _bearer = HTTPBearer(auto_error=False)
+BearerDep = Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
+_CHALLENGE = {"WWW-Authenticate": "Bearer"}
 
 
-def visitor_principal(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
-) -> Principal:
+def visitor_principal(credentials: BearerDep) -> Principal:
     if credentials is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing visitor token")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing visitor token", _CHALLENGE)
     try:
         return verify_visitor_token(credentials.credentials)
     except InvalidToken as error:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid visitor token") from error
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "invalid visitor token", _CHALLENGE
+        ) from error
+
+
+def staff_principal(request: Request, credentials: BearerDep) -> Principal:
+    if credentials is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing token", _CHALLENGE)
+    verifier: StaffTokenVerifier = request.app.state.staff_verifier
+    try:
+        return verifier.verify(credentials.credentials)
+    except InvalidToken as error:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid token", _CHALLENGE) from error
+    except AccessDenied as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from error
+    except IdentityProviderUnavailable as error:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "the identity provider is unreachable"
+        ) from error
+
+
+StaffDep = Annotated[Principal, Depends(staff_principal)]
+
+
+def require(permission: Permission) -> Callable[[Principal], Principal]:
+    def check(principal: StaffDep) -> Principal:
+        if not principal.can(permission):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, f"a {principal.kind} may not {permission}"
+            )
+        return principal
+
+    return check
 
 
 def turn_runtime(request: Request) -> TurnRuntime:
@@ -26,4 +67,6 @@ def turn_runtime(request: Request) -> TurnRuntime:
 
 
 VisitorDep = Annotated[Principal, Depends(visitor_principal)]
+ViewerDep = Annotated[Principal, Depends(require("view"))]
+KnowledgeIngesterDep = Annotated[Principal, Depends(require("ingest_knowledge"))]
 RuntimeDep = Annotated[TurnRuntime, Depends(turn_runtime)]

@@ -9,6 +9,7 @@ from founding.api.deps import RuntimeDep, VisitorDep
 from founding.core.db import session_scope
 from founding.core.identity import issue_visitor_token
 from founding.core.knowledge.service import CitedSource, describe_refs
+from founding.core.settings import get_settings
 from founding.harness.agents import find_live_agent
 from founding.harness.conversations import (
     AgentNotLive,
@@ -28,6 +29,11 @@ SessionDep = Annotated[AsyncSession, Depends(session_scope)]
 class VisitorTokenOut(BaseModel):
     token: str
     agent_name: str
+
+
+class AuthConfigOut(BaseModel):
+    issuer: str
+    client_id: str
 
 
 class ConversationOut(BaseModel):
@@ -86,6 +92,12 @@ async def _cited_sources(
     session: AsyncSession, org_id: UUID, refs: list[str]
 ) -> dict[str, CitedSource]:
     return {source.ref: source for source in await describe_refs(session, org_id, refs)}
+
+
+@router.get("/auth-config")
+async def auth_config() -> AuthConfigOut:
+    settings = get_settings()
+    return AuthConfigOut(issuer=settings.oidc_issuer, client_id=settings.oidc_web_client_id)
 
 
 @router.post("/orgs/{org_slug}/agents/{agent_slug}/visitor-token")

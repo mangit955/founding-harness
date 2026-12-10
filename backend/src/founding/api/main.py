@@ -1,12 +1,14 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
 
-from founding.api.routers import health, public_chat
+from founding.api.routers import health, org, public_chat
 from founding.api.web import mount_web
 from founding.apps import build_catalog
-from founding.core.db import get_sessionmaker
+from founding.core.db import NotFound, get_sessionmaker
+from founding.core.identity import AccessDenied, StaffTokenVerifier, jwks_verifier
 from founding.core.inference import build_model
 from founding.core.knowledge.embedding import get_embedder
 from founding.core.settings import get_settings
@@ -17,7 +19,17 @@ from founding.harness.runtime import TurnRuntime
 log = get_logger(__name__)
 
 
-def create_app(runtime: TurnRuntime | None = None) -> FastAPI:
+async def _not_found(_request: Request, error: Exception) -> JSONResponse:
+    return JSONResponse({"detail": f"{error} not found"}, status.HTTP_404_NOT_FOUND)
+
+
+async def _access_denied(_request: Request, error: Exception) -> JSONResponse:
+    return JSONResponse({"detail": str(error)}, status.HTTP_403_FORBIDDEN)
+
+
+def create_app(
+    runtime: TurnRuntime | None = None, staff_verifier: StaffTokenVerifier | None = None
+) -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
 
@@ -40,8 +52,14 @@ def create_app(runtime: TurnRuntime | None = None) -> FastAPI:
     app = FastAPI(title="Founding Harness", version="0.1.0", lifespan=lifespan)
     if runtime is not None:
         app.state.runtime = runtime
+    app.state.staff_verifier = staff_verifier or jwks_verifier(
+        settings.oidc_issuer, settings.oidc_audience, settings.signing_keys_url
+    )
+    app.add_exception_handler(NotFound, _not_found)
+    app.add_exception_handler(AccessDenied, _access_denied)
     app.include_router(health.router)
     app.include_router(public_chat.router)
+    app.include_router(org.router)
     if not mount_web(app, settings.web_dir):
         log.info("web_app_not_built", web_dir=str(settings.web_dir))
     return app

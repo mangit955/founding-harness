@@ -3,7 +3,7 @@ from datetime import datetime
 from functools import lru_cache
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, MetaData, func, text
+from sqlalchemy import DateTime, ForeignKey, MetaData, func, select, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -29,6 +29,23 @@ class Base(DeclarativeBase):
 
 class IdMixin:
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+
+
+class OrgScoped(IdMixin):
+    org_id: Mapped[UUID] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
+
+
+class NotFound(Exception):
+    pass
+
+
+async def get_in_org[Scoped: OrgScoped](
+    session: AsyncSession, model: type[Scoped], org_id: UUID, row_id: UUID
+) -> Scoped:
+    row = await session.scalar(select(model).where(model.id == row_id, model.org_id == org_id))
+    if row is None:
+        raise NotFound(model.__name__)
+    return row
 
 
 class TimestampMixin:

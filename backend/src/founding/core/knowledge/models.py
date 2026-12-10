@@ -4,25 +4,23 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from founding.core.db import Base, IdMixin, TimestampMixin
+from founding.core.db import Base, OrgScoped, TimestampMixin
 
 EMBEDDING_DIMENSIONS = 384
 
 
-class KnowledgeSource(IdMixin, TimestampMixin, Base):
+class KnowledgeSource(OrgScoped, TimestampMixin, Base):
     __tablename__ = "knowledge_sources"
     __table_args__ = (UniqueConstraint("org_id", "slug"),)
 
-    org_id: Mapped[UUID] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     slug: Mapped[str] = mapped_column(String(64))
     name: Mapped[str] = mapped_column(String(200))
 
 
-class Document(IdMixin, TimestampMixin, Base):
+class Document(OrgScoped, TimestampMixin, Base):
     __tablename__ = "documents"
     __table_args__ = (UniqueConstraint("source_id", "path"),)
 
-    org_id: Mapped[UUID] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     source_id: Mapped[UUID] = mapped_column(ForeignKey("knowledge_sources.id", ondelete="CASCADE"))
     path: Mapped[str] = mapped_column(String(300))
     title: Mapped[str] = mapped_column(String(300))
@@ -30,7 +28,7 @@ class Document(IdMixin, TimestampMixin, Base):
     blob_key: Mapped[str] = mapped_column(String(500))
 
 
-class Chunk(IdMixin, Base):
+class Chunk(OrgScoped, Base):
     __tablename__ = "chunks"
     __table_args__ = (
         UniqueConstraint("org_id", "ref"),
@@ -42,7 +40,6 @@ class Chunk(IdMixin, Base):
         ),
     )
 
-    org_id: Mapped[UUID] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     source_id: Mapped[UUID] = mapped_column(ForeignKey("knowledge_sources.id", ondelete="CASCADE"))
     document_id: Mapped[UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     position: Mapped[int] = mapped_column(Integer)

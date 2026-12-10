@@ -7,16 +7,15 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from founding.core.db import Base, IdMixin, TimestampMixin
+from founding.core.db import Base, OrgScoped, TimestampMixin
 from founding.core.identity import Org
 from founding.harness.config import AgentConfig
 
 
-class Agent(IdMixin, TimestampMixin, Base):
+class Agent(OrgScoped, TimestampMixin, Base):
     __tablename__ = "agents"
     __table_args__ = (UniqueConstraint("org_id", "slug"),)
 
-    org_id: Mapped[UUID] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     slug: Mapped[str] = mapped_column(String(64))
     name: Mapped[str] = mapped_column(String(100))
     draft_config: Mapped[dict[str, object]] = mapped_column(JSONB)
@@ -26,11 +25,10 @@ class Agent(IdMixin, TimestampMixin, Base):
     )
 
 
-class AgentVersion(IdMixin, TimestampMixin, Base):
+class AgentVersion(OrgScoped, TimestampMixin, Base):
     __tablename__ = "agent_versions"
     __table_args__ = (UniqueConstraint("agent_id", "number"),)
 
-    org_id: Mapped[UUID] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     agent_id: Mapped[UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"))
     number: Mapped[int] = mapped_column(Integer)
     config: Mapped[dict[str, object]] = mapped_column(JSONB)
@@ -96,3 +94,23 @@ async def upsert_live_agent(
     agent.draft_config = config.model_dump(mode="json")
     agent.live_version_id = version.id
     return version
+
+
+async def list_agents(session: AsyncSession, org_id: UUID) -> list[tuple[Agent, int | None]]:
+    rows = await session.execute(
+        select(Agent, AgentVersion.number)
+        .outerjoin(AgentVersion, AgentVersion.id == Agent.live_version_id)
+        .where(Agent.org_id == org_id)
+        .order_by(Agent.slug)
+    )
+    return [(agent, number) for agent, number in rows]
+
+
+async def list_versions(session: AsyncSession, agent: Agent) -> list[AgentVersion]:
+    return list(
+        await session.scalars(
+            select(AgentVersion)
+            .where(AgentVersion.org_id == agent.org_id, AgentVersion.agent_id == agent.id)
+            .order_by(AgentVersion.number.desc())
+        )
+    )

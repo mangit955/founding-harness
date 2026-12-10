@@ -19,8 +19,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from founding.core.db import Base, IdMixin, TimestampMixin
-from founding.core.identity import Principal
+from founding.core.db import Base, NotFound, OrgScoped, TimestampMixin
+from founding.core.identity import AccessDenied, Principal
 from founding.harness.agents import Agent
 from founding.harness.context import Role
 from founding.harness.deps import ToolCallStatus
@@ -32,21 +32,19 @@ FinishedTurnStatus = Literal["completed", "failed"]
 FINISHED_TURN_STATUSES: tuple[FinishedTurnStatus, ...] = get_args(FinishedTurnStatus)
 
 
-class Conversation(IdMixin, TimestampMixin, Base):
+class Conversation(OrgScoped, TimestampMixin, Base):
     __tablename__ = "conversations"
 
-    org_id: Mapped[UUID] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     agent_id: Mapped[UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), index=True)
     version_id: Mapped[UUID] = mapped_column(ForeignKey("agent_versions.id"))
     channel: Mapped[Channel] = mapped_column(String(16))
     visitor_id: Mapped[str] = mapped_column(String(64))
 
 
-class Turn(IdMixin, Base):
+class Turn(OrgScoped, Base):
     __tablename__ = "turns"
     __table_args__ = (UniqueConstraint("conversation_id", "client_message_id"),)
 
-    org_id: Mapped[UUID] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     conversation_id: Mapped[UUID] = mapped_column(
         ForeignKey("conversations.id", ondelete="CASCADE")
     )
@@ -67,10 +65,9 @@ class Turn(IdMixin, Base):
     error_code: Mapped[str | None] = mapped_column(String(64))
 
 
-class Message(IdMixin, TimestampMixin, Base):
+class Message(OrgScoped, TimestampMixin, Base):
     __tablename__ = "messages"
 
-    org_id: Mapped[UUID] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     conversation_id: Mapped[UUID] = mapped_column(
         ForeignKey("conversations.id", ondelete="CASCADE"), index=True
     )
@@ -83,10 +80,9 @@ class Message(IdMixin, TimestampMixin, Base):
     requests_consent: Mapped[bool] = mapped_column(default=False)
 
 
-class ToolCall(IdMixin, TimestampMixin, Base):
+class ToolCall(OrgScoped, TimestampMixin, Base):
     __tablename__ = "tool_calls"
 
-    org_id: Mapped[UUID] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     turn_id: Mapped[UUID] = mapped_column(ForeignKey("turns.id", ondelete="CASCADE"), index=True)
     tool: Mapped[str] = mapped_column(String(64))
     args: Mapped[dict[str, Any]] = mapped_column(JSONB)
@@ -103,7 +99,7 @@ def finished_status(turn: Turn) -> FinishedTurnStatus | None:
             return None
 
 
-class ConversationNotFound(Exception):
+class ConversationNotFound(NotFound):
     pass
 
 
@@ -138,15 +134,16 @@ async def get_own_conversation(
     session: AsyncSession, principal: Principal, conversation_id: UUID, lock: bool = False
 ) -> Conversation:
     query = select(Conversation).where(
-        Conversation.id == conversation_id,
-        Conversation.org_id == principal.org_id,
-        Conversation.agent_id == principal.agent_id,
-        Conversation.visitor_id == principal.subject,
+        Conversation.id == conversation_id, Conversation.org_id == principal.org_id
     )
     if lock:
         query = query.with_for_update()
     conversation = await session.scalar(query)
     if conversation is None:
+        raise ConversationNotFound(str(conversation_id))
+    if conversation.agent_id != principal.agent_id:
+        raise AccessDenied("this Visitor token is for another Agent")
+    if conversation.visitor_id != principal.subject:
         raise ConversationNotFound(str(conversation_id))
     return conversation
 
@@ -162,7 +159,32 @@ def messages_in_order(conversation_id: UUID) -> Select[Message]:
 
 
 async def list_messages(session: AsyncSession, conversation: Conversation) -> list[Message]:
-    return list(await session.scalars(messages_in_order(conversation.id)))
+    query = messages_in_order(conversation.id).where(Message.org_id == conversation.org_id)
+    return list(await session.scalars(query))
+
+
+RECENT_CONVERSATIONS = 50
+
+
+async def list_conversations(session: AsyncSession, org_id: UUID) -> list[Conversation]:
+    return list(
+        await session.scalars(
+            select(Conversation)
+            .where(Conversation.org_id == org_id)
+            .order_by(Conversation.created_at.desc())
+            .limit(RECENT_CONVERSATIONS)
+        )
+    )
+
+
+async def list_turns(session: AsyncSession, conversation: Conversation) -> list[Turn]:
+    return list(
+        await session.scalars(
+            select(Turn)
+            .where(Turn.org_id == conversation.org_id, Turn.conversation_id == conversation.id)
+            .order_by(Turn.created_at)
+        )
+    )
 
 
 STALE_TURN_SECONDS = 300
