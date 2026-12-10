@@ -32,4 +32,4 @@ The stack already has to run on a laptop with one `docker compose up`. Every ext
 - Postgres carries the queue load. At our volume (one job per saved Lead, one sweep a minute) this is negligible. If it ever matters, a dedicated Postgres for jobs is a configuration change.
 - Procrastinate needs psycopg 3, so the app uses psycopg for both SQLAlchemy and Procrastinate. There's one driver, not two.
 - The sweep is the only query that reads across Orgs (`unsummarized_leads`). It returns `org_id` with each Lead, and the job filters every later read and write by that `org_id`.
-- Measured on the compose stack (2026-12-10, 22 summary jobs): all succeeded on the first attempt. Each started within 10 ms of being queued and ran for 1.35 s at p50 (3.3 s max), almost all of it the model call.
+- Measured on the compose stack (2026-12-10, 29 summary jobs): all succeeded on the first attempt. Each started within 10 ms of being queued and ran for 1.34 s at p50 (3.3 s max), almost all of it the model call.
