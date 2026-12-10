@@ -27,10 +27,11 @@ services:
       timeout: 3s
       retries: 30
 
-  # One-shot: applies migrations, then exits. api starts only after it succeeds.
+  # One-shot: applies migrations and loads the demo data, then exits.
+  # api starts only after it succeeds. Both steps are safe to repeat.
   migrate:
     <<: *app
-    command: ["founding", "migrate"]
+    command: ["sh", "-c", "founding migrate && founding seed"]
     restart: "no"
     depends_on:
       postgres: { condition: service_healthy }
