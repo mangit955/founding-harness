@@ -1,9 +1,3 @@
-"""Split a markdown document into chunks: one per section, long sections split by paragraph.
-
-Short, self-contained chunks make citations precise: a citation points at one section,
-not a whole file.
-"""
-
 from dataclasses import dataclass
 
 MAX_CHUNK_CHARS = 1200
@@ -28,7 +22,7 @@ def split_markdown(markdown: str, title: str) -> list[TextChunk]:
         if line.startswith(("## ", "### ")):
             sections.append((line.lstrip("#").strip(), []))
         elif line.startswith("# "):
-            continue  # the document title, already known
+            continue
         else:
             sections[-1][1].append(line)
 

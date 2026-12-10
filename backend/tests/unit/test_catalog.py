@@ -1,5 +1,3 @@
-"""Catalog.validate_config: nothing outside the Catalog can be configured."""
-
 from founding.apps import build_catalog
 from founding.harness.builtin import DEFAULT_MODEL
 from founding.harness.config import AgentConfig

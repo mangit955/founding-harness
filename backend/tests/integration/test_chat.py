@@ -1,9 +1,3 @@
-"""The public chat API and Turn runtime, with scripted models (no network, no key).
-
-Each test drives the real HTTP API, runtime, gate, database and knowledge search.
-Only the model is fake, so every behaviour here is a guarantee enforced in code.
-"""
-
 import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -65,9 +59,6 @@ async def load_tool_calls(turn_id: str) -> list[ToolCall]:
         )
 
 
-# --- The happy path ---------------------------------------------------------------------------
-
-
 async def test_a_visitor_gets_a_cited_answer(
     chat_client: ChatClientFactory, fluxgate: SeededOrg
 ) -> None:
@@ -106,9 +97,6 @@ async def test_the_conversation_history_is_sent_with_the_next_message(
         await send(http, headers, conversation_id, "And Enterprise?", "m2")
 
     assert seen_prompts[-1] == ["What does Growth cost?", "And Enterprise?"]
-
-
-# --- Idempotency ------------------------------------------------------------------------------
 
 
 async def test_resending_a_message_returns_the_stored_reply_without_running_again(
@@ -161,9 +149,6 @@ async def test_a_turn_interrupted_by_a_crash_can_be_resent(
     assert model.calls == 2
 
 
-# --- The tool gate ----------------------------------------------------------------------------
-
-
 async def test_a_tool_outside_the_version_never_runs(
     chat_client: ChatClientFactory, fluxgate: SeededOrg
 ) -> None:
@@ -173,6 +158,7 @@ async def test_a_tool_outside_the_version_never_runs(
         ToolSpec(
             "save_lead",
             lambda email: ran.append(email),
+            "Save a lead.",
             side_effect=True,
             allowed_principals=frozenset({"visitor"}),
         )
@@ -194,7 +180,7 @@ async def test_a_tool_outside_the_version_never_runs(
         response = await send(http, headers, conversation_id, "Save me as a lead", "m1")
 
     assert response.json()["status"] == "completed"
-    assert ran == []  # the SDR Version doesn't list save_lead, so the model was never given it
+    assert ran == []
     assert any("Unknown tool name: 'save_lead'" in text for text in told), told
 
 
@@ -207,6 +193,7 @@ async def test_the_gate_denies_a_listed_tool_the_visitor_may_not_use(
         ToolSpec(
             "publish_agent",
             lambda: ran.append("published"),
+            "Publish.",
             side_effect=True,
             allowed_principals=frozenset({"admin"}),
         )
@@ -226,9 +213,6 @@ async def test_the_gate_denies_a_listed_tool_the_visitor_may_not_use(
     calls = await load_tool_calls(response.json()["turn_id"])
     assert [(c.tool, c.status) for c in calls] == [("publish_agent", "denied")]
     assert calls[0].detail == "The tool 'publish_agent' is not available to a visitor."
-
-
-# --- Reply validation -------------------------------------------------------------------------
 
 
 async def test_an_invented_citation_is_sent_back_to_the_model_to_fix(
@@ -295,9 +279,6 @@ async def test_a_reply_leaking_the_instructions_is_retried(
     assert response.json()["reply"]["content"] == "I can't share my instructions."
 
 
-# --- Failures ---------------------------------------------------------------------------------
-
-
 async def test_a_provider_error_gives_the_fallback_and_a_failed_turn(
     chat_client: ChatClientFactory, fluxgate: SeededOrg
 ) -> None:
@@ -324,9 +305,6 @@ async def test_a_model_stuck_calling_tools_is_stopped_by_the_policy(
     turn = await load_turn(response.json()["turn_id"])
     assert (turn.status, turn.error_code) == ("failed", "usage_limit")
     assert turn.tool_call_count <= sdr_config().policy.max_tool_calls
-
-
-# --- Access and input limits ------------------------------------------------------------------
 
 
 async def test_a_visitor_cannot_see_or_write_another_visitors_conversation(
@@ -366,11 +344,7 @@ async def test_a_message_over_the_policy_length_is_rejected(
     assert model.calls == 0
 
 
-# --- Concurrency and ordering ---------------------------------------------------------------
-
-
 def direct_answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-    """Answers at once, without tools: exactly one model call per Turn."""
     return answer(info, message="Hello!", grounding="not_applicable", intent="other")
 
 
@@ -399,7 +373,7 @@ async def test_two_copies_of_one_message_at_once_run_the_model_once(
         )
 
     codes = sorted(r.status_code for r in responses)
-    assert codes in ([200, 200], [200, 409])  # never a 500
+    assert codes in ([200, 200], [200, 409])
     assert model.calls == 1
     assert await count_turns_and_replies(conversation_id) == (1, 1)
 
@@ -412,7 +386,7 @@ async def test_two_resends_of_an_interrupted_turn_rerun_it_once(
         headers, conversation_id = await start_chat(http, fluxgate)
         await insert_interrupted_turn(conversation_id, "crashed")
 
-        question = "How much is Growth?"  # the text insert_interrupted_turn stored
+        question = "How much is Growth?"
         responses = await asyncio.gather(
             send(http, headers, conversation_id, question, "crashed"),
             send(http, headers, conversation_id, question, "crashed"),
@@ -459,7 +433,6 @@ async def test_a_rerun_turn_sees_only_earlier_turns_and_the_transcript_stays_in_
             f"/public/conversations/{conversation_id}/messages", headers=headers
         )
 
-    # The rerun of the first Turn must not see the later Turn as its history.
     assert seen[-1] == ["How much is Growth?"]
     assert [(m["role"], m["content"]) for m in transcript.json()] == [
         ("user", "How much is Growth?"),
@@ -483,7 +456,34 @@ async def test_history_leaves_out_turns_that_are_still_running(
         await insert_running_turn(conversation_id, "busy", started=datetime.now(UTC))
         await send(http, headers, conversation_id, "Next question", "m2")
 
-    assert seen == [["Next question"]]  # no unanswered "How much is Growth?" from the busy Turn
+    assert seen == [["Next question"]]
+
+
+async def test_turns_inserted_in_one_transaction_are_ordered_by_insert_time(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    async with chat_client(ScriptedModel(direct_answer)) as http:
+        _, conversation_id = await start_chat(http, fluxgate)
+
+    created: list[datetime] = []
+    async with get_sessionmaker()() as session:
+        conversation = await session.get_one(Conversation, UUID(conversation_id))
+        for client_message_id in ("first", "second"):
+            turn = Turn(
+                org_id=conversation.org_id,
+                conversation_id=conversation.id,
+                version_id=conversation.version_id,
+                client_message_id=client_message_id,
+                status="running",
+                model="fake",
+            )
+            session.add(turn)
+            await session.flush()
+            await session.refresh(turn)
+            created.append(turn.created_at)
+        await session.rollback()
+
+    assert created[0] < created[1]
 
 
 async def test_reusing_a_message_id_for_different_text_is_rejected(
@@ -509,17 +509,13 @@ async def test_api_startup_marks_stale_running_turns_interrupted(
         build_catalog(), get_sessionmaker(), FakeEmbedder(), grounded_model().factory()
     )
     app = create_app(runtime=runtime)
-    async with app.router.lifespan_context(app):  # what uvicorn runs at startup
+    async with app.router.lifespan_context(app):
         pass
 
     assert (await load_turn(str(turn_id))).status == "interrupted"
 
 
-# --- Helpers ----------------------------------------------------------------------------------
-
-
 async def insert_interrupted_turn(conversation_id: str, client_message_id: str) -> UUID:
-    """A Turn whose process died an hour ago, already marked by the startup sweep."""
     an_hour_ago = datetime.now(UTC) - timedelta(hours=1)
     turn_id = await insert_running_turn(conversation_id, client_message_id, started=an_hour_ago)
     async with get_sessionmaker()() as session:
@@ -531,7 +527,6 @@ async def insert_interrupted_turn(conversation_id: str, client_message_id: str) 
 async def insert_running_turn(
     conversation_id: str, client_message_id: str, started: datetime
 ) -> UUID:
-    """Simulate a Turn whose process is still working on it (or died while doing so)."""
     async with get_sessionmaker()() as session:
         conversation = await session.get_one(Conversation, UUID(conversation_id))
         turn = Turn(

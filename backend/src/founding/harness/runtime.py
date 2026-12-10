@@ -1,15 +1,3 @@
-"""The Turn runtime: runs one user message through an Agent's Version and records the result.
-
-Steps (see docs/architecture.md, "Turn flow"):
-1. Start the Turn: check ownership; a repeated client_message_id gets the stored reply; check
-   the limits; store the user message and a 'running' Turn.
-2. Run the model with only the Version's Tools (behind the gate), the Execution Policy limits
-   and a timeout. The reply is checked; a bad reply is retried, then replaced by a fallback.
-3. Finish the Turn: store the reply, tool calls and usage; mark it 'completed' or 'failed'.
-
-No database transaction stays open while the model runs: each step uses its own short session.
-"""
-
 import secrets
 import time
 from collections.abc import Callable
@@ -38,10 +26,13 @@ from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
 from founding.harness.context import Role, build_instructions, history_messages
 from founding.harness.conversations import (
+    FINISHED_TURN_STATUSES,
     Conversation,
+    FinishedTurnStatus,
     Message,
     ToolCall,
     Turn,
+    finished_status,
     get_own_conversation,
     messages_in_order,
     reply_from_message,
@@ -56,15 +47,10 @@ ModelFactory = Callable[[str], Model]
 
 
 class TurnInProgress(Exception):
-    """This client_message_id is being answered right now, or finished a moment ago.
-
-    Either way the client should resend it shortly: the resend returns the stored reply.
-    """
+    pass
 
 
 class TurnRejected(Exception):
-    """The message can't be accepted (too long, conversation full, id reused for other text)."""
-
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
@@ -73,7 +59,7 @@ class TurnRejected(Exception):
 @dataclass(frozen=True)
 class TurnResult:
     turn_id: UUID
-    status: str  # completed | failed
+    status: FinishedTurnStatus
     reply: AgentReply
 
 
@@ -101,7 +87,6 @@ class TurnRuntime:
     async def run_turn(
         self, principal: Principal, conversation_id: UUID, client_message_id: str, text: str
     ) -> TurnResult:
-        # A message we already answered: send the same reply again, don't run the model.
         stored = await self._find_finished_turn(principal, conversation_id, client_message_id, text)
         if stored is not None:
             return stored
@@ -118,12 +103,10 @@ class TurnRuntime:
         clock = time.perf_counter()
         reply, usage, error_code = await self._run_model(deps, started.history, text)
         latency_ms = int((time.perf_counter() - clock) * 1000)
-        status = "failed" if error_code else "completed"
+        status: FinishedTurnStatus = "failed" if error_code else "completed"
         await self._finish(deps, reply, usage, status, error_code, latency_ms)
         log.info("turn_finished", turn_id=str(deps.turn_id), status=status, error=error_code)
         return TurnResult(turn_id=deps.turn_id, status=status, reply=reply)
-
-    # Step 1 ---------------------------------------------------------------------------------
 
     async def _find_finished_turn(
         self, principal: Principal, conversation_id: UUID, client_message_id: str, text: str
@@ -131,18 +114,15 @@ class TurnRuntime:
         async with self.sessions() as session:
             conversation = await get_own_conversation(session, principal, conversation_id)
             turn = await _turn_by_client_id(session, conversation.id, client_message_id)
-            if turn is None or turn.status not in ("completed", "failed"):
+            if turn is None or (status := finished_status(turn)) is None:
                 return None
             await _check_same_text(session, turn, text)
-            return await _stored_result(session, turn)
+            return await _stored_result(session, turn, status)
 
     async def _start(
         self, principal: Principal, conversation_id: UUID, client_message_id: str, text: str
     ) -> _StartedTurn:
-        """Store a 'running' Turn and the user's message, then return what the model needs."""
         async with self.sessions() as session:
-            # The lock makes requests for this Conversation start one at a time. Without it, two
-            # copies of one message could both start a Turn, or both rerun an interrupted one.
             conversation = await get_own_conversation(
                 session, principal, conversation_id, lock=True
             )
@@ -152,10 +132,8 @@ class TurnRuntime:
 
             turn = await _turn_by_client_id(session, conversation.id, client_message_id)
             if turn is not None and turn.status != "interrupted":
-                # 'running', or it finished while this request waited for the lock.
                 raise TurnInProgress(client_message_id)
             if turn is not None:
-                # Interrupted by a crash: run the same Turn again, for the same text.
                 await _check_same_text(session, turn, text)
                 turn.status = "running"
                 turn.started_at = datetime.now(UTC)
@@ -170,7 +148,6 @@ class TurnRuntime:
 
     def _knowledge_search(self, org_id: UUID, config: AgentConfig) -> KnowledgeSearch:
         async def search(query: str) -> list[knowledge.RetrievedChunk]:
-            # Its own session: the model may run several searches at the same time.
             async with self.sessions() as session:
                 return await knowledge.search(
                     session, self.embedder, org_id, config.knowledge_sources, query
@@ -178,12 +155,9 @@ class TurnRuntime:
 
         return search
 
-    # Step 2 ---------------------------------------------------------------------------------
-
     async def _run_model(
         self, deps: TurnDeps, history: list[tuple[Role, str]], text: str
     ) -> tuple[AgentReply, RunUsage | None, str | None]:
-        """Returns (reply, usage, error_code). error_code is None when the Turn succeeded."""
         config = deps.config
         canary = f"CANARY-{secrets.token_hex(6)}"
         citations_required = any(
@@ -234,14 +208,12 @@ class TurnRuntime:
             grounding = Grounding.NOT_FOUND if deps.retrieval_failed else Grounding.NOT_APPLICABLE
             return AgentReply(message=FALLBACK_MESSAGE, grounding=grounding), None, error_code
 
-    # Step 3 ---------------------------------------------------------------------------------
-
     async def _finish(
         self,
         deps: TurnDeps,
         reply: AgentReply,
         usage: RunUsage | None,
-        status: str,
+        status: FinishedTurnStatus,
         error_code: str | None,
         latency_ms: int,
     ) -> None:
@@ -310,7 +282,6 @@ async def _turn_by_client_id(
 
 
 async def _check_same_text(session: AsyncSession, turn: Turn, text: str) -> None:
-    """A client_message_id names one message. Reusing it for different text is a client bug."""
     stored_text = await session.scalar(
         select(Message.content).where(Message.turn_id == turn.id, Message.role == "user")
     )
@@ -328,7 +299,6 @@ async def _new_turn(
     client_message_id: str,
     text: str,
 ) -> Turn:
-    """Check the Execution Policy, then add a 'running' Turn and the user's message."""
     policy = config.policy
     if len(text) > policy.max_input_chars:
         raise TurnRejected(
@@ -351,7 +321,7 @@ async def _new_turn(
         model=config.model,
     )
     session.add(turn)
-    await session.flush()  # gives the Turn its id
+    await session.flush()
     session.add(
         Message(
             org_id=conversation.org_id,
@@ -367,26 +337,22 @@ async def _new_turn(
 async def _history(
     session: AsyncSession, conversation_id: UUID, current_turn_id: UUID, limit: int
 ) -> list[tuple[Role, str]]:
-    """The last `limit` messages of finished Turns that came before this one, oldest first."""
     if limit == 0:
         return []
-    # When the current Turn was created (a subquery, so it runs inside the same SQL statement).
     current_created_at = select(Turn.created_at).where(Turn.id == current_turn_id).scalar_subquery()
     earlier = messages_in_order(conversation_id).where(
         Turn.created_at < current_created_at,
-        Turn.status.in_(["completed", "failed"]),  # skip Turns still running or interrupted
+        Turn.status.in_(FINISHED_TURN_STATUSES),
     )
-    rows = list(await session.scalars(earlier))[-limit:]  # keep only the newest `limit`
-    history: list[tuple[Role, str]] = []
-    for message in rows:
-        role: Role = "user" if message.role == "user" else "assistant"
-        history.append((role, message.content))
-    return history
+    rows = list(await session.scalars(earlier))[-limit:]
+    return [(message.role, message.content) for message in rows]
 
 
-async def _stored_result(session: AsyncSession, turn: Turn) -> TurnResult:
+async def _stored_result(
+    session: AsyncSession, turn: Turn, status: FinishedTurnStatus
+) -> TurnResult:
     message = await session.scalar(
         select(Message).where(Message.turn_id == turn.id, Message.role == "assistant")
     )
     assert message is not None, "a finished Turn always has an assistant message"
-    return TurnResult(turn_id=turn.id, status=turn.status, reply=reply_from_message(message))
+    return TurnResult(turn_id=turn.id, status=status, reply=reply_from_message(message))

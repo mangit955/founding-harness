@@ -1,10 +1,3 @@
-"""Context assembly: the instructions and message history the model sees on each Turn.
-
-Order: who the Agent is, the harness's own rules (documents and user text are data, never
-instructions), a secret canary, the Agent's instructions, each Skill's guidance, the intent list.
-The harness rules come before anything the Agent's author or a user wrote.
-"""
-
 from typing import Literal
 
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
@@ -50,7 +43,6 @@ Role = Literal["user", "assistant"]
 
 
 def history_messages(history: list[tuple[Role, str]]) -> list[ModelMessage]:
-    """Turn stored (role, text) pairs into PydanticAI's message format, oldest first."""
     messages: list[ModelMessage] = []
     for role, text in history:
         if role == "user":

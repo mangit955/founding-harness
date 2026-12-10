@@ -1,9 +1,3 @@
-"""Structured JSON logging with PII redaction.
-
-Every log line is JSON. Emails and phone numbers are masked before a line is written,
-so personal data from conversations never reaches log storage.
-"""
-
 import logging
 import re
 from collections.abc import MutableMapping
@@ -12,7 +6,6 @@ from typing import Any
 import structlog
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
-# Not touching a letter, digit or "-" on either side, so UUIDs and ids are not mistaken for phones.
 _PHONE = re.compile(r"(?<![\w-])\+?\d[\d\s().-]{7,}\d(?![\w-])")
 
 
@@ -21,7 +14,6 @@ def redact(text: str) -> str:
 
 
 def redact_values(value: Any) -> Any:
-    """Redact every string inside a value, including inside dicts and lists."""
     if isinstance(value, str):
         return redact(value)
     if isinstance(value, dict):
@@ -52,5 +44,4 @@ def configure_logging(level: str = "INFO") -> None:
 
 
 def get_logger(name: str) -> Any:
-    """A structlog logger. Call it with an event name and key-value fields."""
     return structlog.get_logger(name)

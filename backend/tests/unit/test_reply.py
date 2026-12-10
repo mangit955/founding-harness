@@ -1,5 +1,3 @@
-"""check_reply: the rules every Agent reply must pass before a Visitor sees it."""
-
 from founding.harness.reply import AgentReply, Grounding, check_reply
 
 INTENTS = ["pricing_question", "other"]

@@ -1,19 +1,12 @@
-"""AgentReply: the structured output every Agent must return, and the checks run on it.
-
-The model fills in the fields; `check_reply` decides whether the reply is acceptable. A rejected
-reply goes back to the model with the reason (a retry). If retries run out, the runtime sends
-FALLBACK_MESSAGE instead.
-"""
-
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
 
 class Grounding(StrEnum):
-    ANSWERED = "answered"  # answered from cited documents
-    NOT_FOUND = "not_found"  # the documents don't contain the answer
-    NOT_APPLICABLE = "not_applicable"  # small talk, no facts needed
+    ANSWERED = "answered"
+    NOT_FOUND = "not_found"
+    NOT_APPLICABLE = "not_applicable"
 
 
 class AgentReply(BaseModel):
@@ -39,7 +32,6 @@ def check_reply(
     canary: str,
     citations_required: bool,
 ) -> str | None:
-    """Return why `reply` is not acceptable, or None if it is."""
     unknown = [ref for ref in reply.citations if ref not in retrieved_refs]
     if unknown:
         return (

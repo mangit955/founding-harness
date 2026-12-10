@@ -1,5 +1,3 @@
-"""Test doubles: a deterministic embedder and scripted models, so tests need no network or key."""
-
 import asyncio
 import hashlib
 import math
@@ -24,8 +22,6 @@ from founding.core.knowledge.models import EMBEDDING_DIMENSIONS
 
 
 class FakeEmbedder:
-    """Bag-of-words hashing: texts that share words get similar vectors. Fast and repeatable."""
-
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:
         return [self._vector(text) for text in texts]
 
@@ -46,8 +42,6 @@ ModelFunction = Callable[[list[ModelMessage], AgentInfo], ModelResponse]
 
 
 class ScriptedModel:
-    """Wraps a model function, counts the calls, and can wait before answering (`delay`)."""
-
     def __init__(self, function: ModelFunction, delay: float = 0) -> None:
         self.calls = 0
         self.delay = delay
@@ -56,7 +50,7 @@ class ScriptedModel:
     async def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         self.calls += 1
         if self.delay:
-            await asyncio.sleep(self.delay)  # long enough for a second request to arrive
+            await asyncio.sleep(self.delay)
         return self._function(messages, info)
 
     def factory(self) -> Callable[[str], Model]:
@@ -64,31 +58,26 @@ class ScriptedModel:
 
 
 def request_parts(messages: list[ModelMessage]) -> list[ModelRequestPart]:
-    """Every part of every request sent to the model, oldest first."""
     return [
         part for message in messages if isinstance(message, ModelRequest) for part in message.parts
     ]
 
 
 def tool_returns(messages: list[ModelMessage]) -> list[ToolReturnPart]:
-    """What the Tools returned to the model."""
     return [part for part in request_parts(messages) if isinstance(part, ToolReturnPart)]
 
 
 def retry_prompts(messages: list[ModelMessage]) -> list[RetryPromptPart]:
-    """What PydanticAI sent back to the model when a call or reply was rejected."""
     return [part for part in request_parts(messages) if isinstance(part, RetryPromptPart)]
 
 
 def user_prompts(messages: list[ModelMessage]) -> list[str]:
-    """The user's messages the model was shown (history first, then the new one)."""
     return [
         str(part.content) for part in request_parts(messages) if isinstance(part, UserPromptPart)
     ]
 
 
 def document_ids(messages: list[ModelMessage]) -> list[str]:
-    """Every <document id="..."> the search tool returned so far in this run."""
     ids: list[str] = []
     for part in tool_returns(messages):
         ids += re.findall(r'<document id="([^"]+)"', str(part.content))
@@ -100,12 +89,10 @@ def call(tool: str, **args: Any) -> ModelResponse:
 
 
 def answer(info: AgentInfo, **reply: Any) -> ModelResponse:
-    """Return the final AgentReply through PydanticAI's output tool."""
     return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, reply)])
 
 
 def grounded_model() -> ScriptedModel:
-    """Searches once, then answers citing the first document it got back."""
 
     def run(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         if not tool_returns(messages):

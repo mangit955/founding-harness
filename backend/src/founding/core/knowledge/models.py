@@ -1,5 +1,3 @@
-"""Knowledge tables: a Knowledge Source holds Documents, each split into searchable Chunks."""
-
 from uuid import UUID
 
 from pgvector.sqlalchemy import Vector
@@ -8,7 +6,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from founding.core.db import Base, IdMixin, TimestampMixin
 
-# bge-small-en-v1.5 produces 384-dimensional vectors. Changing the model means a new migration.
 EMBEDDING_DIMENSIONS = 384
 
 
@@ -27,10 +24,10 @@ class Document(IdMixin, TimestampMixin, Base):
 
     org_id: Mapped[UUID] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     source_id: Mapped[UUID] = mapped_column(ForeignKey("knowledge_sources.id", ondelete="CASCADE"))
-    path: Mapped[str] = mapped_column(String(300))  # e.g. "pricing.md"
+    path: Mapped[str] = mapped_column(String(300))
     title: Mapped[str] = mapped_column(String(300))
-    content_hash: Mapped[str] = mapped_column(String(64))  # sha256, to skip unchanged files
-    blob_key: Mapped[str] = mapped_column(String(500))  # the original file in the BlobStore
+    content_hash: Mapped[str] = mapped_column(String(64))
+    blob_key: Mapped[str] = mapped_column(String(500))
 
 
 class Chunk(IdMixin, Base):
@@ -48,8 +45,7 @@ class Chunk(IdMixin, Base):
     org_id: Mapped[UUID] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     source_id: Mapped[UUID] = mapped_column(ForeignKey("knowledge_sources.id", ondelete="CASCADE"))
     document_id: Mapped[UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
-    position: Mapped[int] = mapped_column(Integer)  # order within the document, from 1
-    # Human-readable id the model cites, e.g. "fluxgate-docs/pricing.md#2".
+    position: Mapped[int] = mapped_column(Integer)
     ref: Mapped[str] = mapped_column(String(400))
     heading: Mapped[str] = mapped_column(String(300))
     text: Mapped[str] = mapped_column(Text)

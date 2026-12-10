@@ -1,5 +1,3 @@
-"""FastAPI dependencies shared by routers: the current Principal and the Turn runtime."""
-
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status

@@ -1,5 +1,3 @@
-"""The API serves the built web app on page routes and leaves API routes alone."""
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 

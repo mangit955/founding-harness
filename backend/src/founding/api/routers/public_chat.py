@@ -1,9 +1,3 @@
-"""Public chat API for Visitors: get a token, start a Conversation, send messages.
-
-Visitors only ever talk to an Agent's Live Version. A token is scoped to one Org and one Agent,
-and a Conversation can only be read or written with the token that started it.
-"""
-
 from typing import Annotated
 from uuid import UUID
 
@@ -71,7 +65,6 @@ class TurnOut(BaseModel):
 def _message_out(
     role: str, content: str, reply: AgentReply | None, cited: dict[str, CitedSource]
 ) -> MessageOut:
-    """A Message for the client. `cited` holds titles for refs; user messages have no reply."""
     if reply is None:
         return MessageOut(role=role, content=content)
     citations = [
@@ -125,7 +118,6 @@ async def get_messages(
     except ConversationNotFound as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found") from error
     messages = await list_messages(session, conversation)
-    # One lookup for every citation in the Conversation, not one per message.
     all_refs = [ref for message in messages for ref in message.citations]
     cited = await _cited_sources(session, principal.org_id, all_refs)
     out = []

@@ -1,5 +1,3 @@
-// The public chat page a Visitor sees: /chat/:org/:agent.
-
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 
@@ -104,7 +102,7 @@ function Composer({ disabled, onSend }: { disabled: boolean; onSend: (text: stri
     try {
       await onSend(trimmed);
     } catch {
-      setText(trimmed); // not delivered: give the text back so it can be resent
+      setText(trimmed);
     }
   }
 

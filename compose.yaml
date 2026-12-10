@@ -1,4 +1,3 @@
-# Local and demo deployment. `docker compose up --wait` starts everything and waits for health checks.
 name: founding
 
 x-app: &app
@@ -27,8 +26,6 @@ services:
       timeout: 3s
       retries: 30
 
-  # One-shot: applies migrations and loads the demo data, then exits.
-  # api starts only after it succeeds. Both steps are safe to repeat.
   migrate:
     <<: *app
     command: ["sh", "-c", "founding migrate && founding seed"]

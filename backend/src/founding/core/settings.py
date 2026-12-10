@@ -1,8 +1,3 @@
-"""Application settings, loaded once from environment variables (and `.env` in development).
-
-Secrets are typed as `SecretStr` so they never appear in logs, reprs or API responses by accident.
-"""
-
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -10,11 +5,10 @@ from typing import Literal
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-DEV_VISITOR_SECRET = "dev-only-visitor-secret-change-me-0123456789"  # noqa: S105 (dev default)
+DEV_VISITOR_SECRET = "dev-only-visitor-secret-change-me-0123456789"  # noqa: S105
 
 
 class Settings(BaseSettings):
-    # `.env` lives at the repo root; commands usually run from backend/. Later files win.
     model_config = SettingsConfigDict(
         env_file=("../.env", ".env"), env_file_encoding="utf-8", extra="ignore"
     )
@@ -28,11 +22,9 @@ class Settings(BaseSettings):
     )
     blob_dir: Path = Field(default=Path("./var/blobs"), description="Root of the local blob store.")
 
-    # Inference (OpenRouter). Without a key the API still starts; Turns fail with a clear error.
     openrouter_api_key: SecretStr | None = None
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
 
-    # Knowledge: local embeddings, no API key needed.
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_cache_dir: Path = Field(
         default=Path("./var/models"), description="Where the embedding model is downloaded."
@@ -45,7 +37,6 @@ class Settings(BaseSettings):
         default=Path("../content"), description="Seed content: Fluxgate docs and agent configs."
     )
 
-    # Visitor tokens are signed by the API itself (HS256). Change this in any shared deployment.
     visitor_token_secret: SecretStr = SecretStr(DEV_VISITOR_SECRET)
     visitor_token_ttl_minutes: int = 120
 

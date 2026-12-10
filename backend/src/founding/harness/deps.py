@@ -1,9 +1,3 @@
-"""TurnDeps: the state one Turn carries through the model run.
-
-PydanticAI hands this object to every Tool call (as `ctx.deps`), so Tools and the gate can see
-who is asking, what the Agent is allowed to do, and what has been retrieved so far.
-"""
-
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -36,7 +30,6 @@ class TurnDeps:
     turn_id: UUID
     config: AgentConfig
     search_knowledge: KnowledgeSearch
-    # Filled in during the run:
     retrieved: dict[str, RetrievedChunk] = field(default_factory=dict)
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
     retrieval_failed: bool = False

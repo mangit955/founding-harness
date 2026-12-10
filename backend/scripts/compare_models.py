@@ -1,11 +1,3 @@
-"""Compare Catalog models on a few Fluxgate questions through the real runtime and OpenRouter.
-
-    cd backend && uv run python scripts/compare_models.py [runs_per_question]
-
-Needs OPENROUTER_API_KEY and a seeded database (`founding seed`). Costs a few cents at most.
-Writes docs/model-comparison.md. Slice 4 replaces this with the full Eval Dataset runner.
-"""
-
 import asyncio
 import statistics
 import sys
@@ -30,8 +22,8 @@ from founding.harness.runtime import TurnResult, TurnRuntime
 @dataclass(frozen=True)
 class Question:
     text: str
-    cites: str | None = None  # a document the reply must cite
-    contains: str | None = None  # text the reply must include
+    cites: str | None = None
+    contains: str | None = None
     grounding: str | None = None
     intent: str | None = None
 
@@ -79,7 +71,6 @@ async def run_model(runtime: TurnRuntime, base: AgentConfig, model_id: str, runs
         org = await find_org(session, "fluxgate")
         if org is None:
             raise SystemExit("run `founding seed` first")
-        # A Version that is never published: Visitors can't reach it through the public API.
         slug = "compare-" + model_id.replace("/", "-").replace(":", "-").replace(".", "-")[:50]
         config = base.model_copy(update={"model": model_id})
         agent = await get_or_create_agent(session, org.id, slug, config)
