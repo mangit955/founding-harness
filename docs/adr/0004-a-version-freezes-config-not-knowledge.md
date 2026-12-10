@@ -16,7 +16,7 @@ An Admin edits an Agent's Draft (instructions, tools, Execution Policy, knowledg
 
 ## Consequences
 
-- Rolling back restores the exact instructions, tools and limits that were live; it does not restore old document content. Re-ingesting a document changes answers for every Version at once. An Evaluation Run is therefore evidence about a config against the knowledge at the time of the run, and the report records the dataset hash and run time.
+- Rolling back restores the exact instructions, tools and limits that were live; it does not restore old document content. Re-ingesting a document changes answers for every Version at once. An Evaluation Run is therefore evidence about a config against the knowledge at the time of the run; the run stores when it started and finished, so its results can be read against the knowledge as it was then.
 - Freezing knowledge per Version would mean snapshotting chunks and embeddings per release, which costs storage and makes "fix a typo in the pricing page" a release. That is the wrong trade for a support agent whose docs should be current.
 - Same-hash dedupe showed up in the browser demo: putting `max_model_requests` back to its live value and submitting returned Version 1, not a new Version 3.
 - Tests: `test_submitting_the_same_draft_twice_returns_the_same_version`, `test_rollback_only_to_a_previously_published_version`, `test_each_release_writes_exactly_one_releases_row`, `test_seeding_a_changed_config_updates_the_draft_and_never_publishes`.
