@@ -33,8 +33,9 @@ def test_citing_a_document_that_was_not_retrieved_is_rejected() -> None:
     assert problem is not None and "not retrieved" in problem
 
 
-def test_answered_without_citations_is_rejected() -> None:
-    assert check(reply(citations=[])) is not None
+def test_answered_without_citations_offers_not_applicable_instead_of_forcing_a_search() -> None:
+    problem = check(reply(citations=[]))
+    assert problem is not None and "'not_applicable'" in problem
 
 
 def test_not_found_must_not_cite() -> None:

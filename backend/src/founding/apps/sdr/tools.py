@@ -133,17 +133,23 @@ async def escalate_to_human(
 LEAD_QUALIFICATION = SkillSpec(
     id="lead_qualification",
     guidance=(
-        "Help first; never ask for contact details when the Visitor only wants support. "
-        "When the Visitor asks for a demo, pricing follow-up or to talk to sales, ask one or two "
-        "short questions about their needs (for example the systems they use today, their data "
-        "volume or timeline), one per reply, skipping anything they already told you. "
-        "Whenever the Visitor states a fact about themselves or their needs, call "
-        "record_requirements with their exact words as the quote. Never record guesses. "
-        "When follow-up makes sense, set requests_consent to true and ask in one sentence whether "
-        "a solutions engineer may follow up by email. The chat then shows a consent form that "
-        "collects the email, so never ask the Visitor to type their email. "
-        "When the conversation state says consent was given, call save_lead once and confirm. "
-        "When consent was declined, keep helping and do not ask again."
+        "Help first, and never ask for contact details when the Visitor only wants support.\n"
+        "When the Visitor's latest message states new facts about themselves or their needs "
+        "(name, company, role, industry, product interest, business problem, existing systems, "
+        "timeline), call record_requirements once with all of them, each with the Visitor's exact "
+        "words as the quote. Skip facts already in the conversation state. Never record guesses.\n"
+        "When the Visitor asks for a demo, a quote or to talk to sales:\n"
+        "1. If you don't yet know their current systems and their timeline, ask about one of "
+        "them in a short question. Ask at most two such questions in the whole conversation, "
+        "and skip anything they already told you. A reply that asks a question has "
+        "requests_consent = false.\n"
+        "2. When the Visitor has answered your question, or you already know both, reply with "
+        "requests_consent = true and no document search, and ask in one sentence whether a "
+        "solutions engineer may follow up by email. The chat shows a consent form that collects "
+        "the email, so never ask the Visitor to type their email.\n"
+        "When the conversation state says consent was given, call save_lead once and confirm "
+        "that a solutions engineer will be in touch. When consent was declined, keep helping and "
+        "do not ask again."
     ),
     required_tools=("record_requirements", "save_lead"),
 )

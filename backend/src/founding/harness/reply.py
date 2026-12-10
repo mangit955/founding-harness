@@ -39,7 +39,11 @@ def check_reply(
             "Cite only ids returned by search_knowledge."
         )
     if citations_required and reply.grounding == Grounding.ANSWERED and not reply.citations:
-        return "grounding is 'answered' but there are no citations. Cite the supporting documents."
+        return (
+            "grounding is 'answered' but there are no citations. If the reply uses facts from "
+            "documents, cite them. If it needs none, keep the message and set grounding to "
+            "'not_applicable'."
+        )
     if reply.grounding == Grounding.NOT_FOUND and reply.citations:
         return "grounding is 'not_found', so citations must be empty."
     if intents and reply.intent not in intents:
