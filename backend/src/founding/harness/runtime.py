@@ -18,13 +18,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from founding.core.identity import Principal
 from founding.core.inference import InferenceNotConfigured
+from founding.core.jobs import JobQueue
 from founding.core.knowledge import service as knowledge
 from founding.core.knowledge.embedding import Embedder
 from founding.core.telemetry import get_logger
 from founding.harness.agents import AgentVersion
 from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
-from founding.harness.context import Role, build_instructions, history_messages
+from founding.harness.context import Role, build_instructions, describe_state, history_messages
 from founding.harness.conversations import (
     FINISHED_TURN_STATUSES,
     Conversation,
@@ -69,6 +70,7 @@ class _StartedTurn:
     org_id: UUID
     config: AgentConfig
     history: list[tuple[Role, str]]
+    conversation_state: str
 
 
 class TurnRuntime:
@@ -78,11 +80,13 @@ class TurnRuntime:
         sessions: async_sessionmaker[AsyncSession],
         embedder: Embedder,
         model_factory: ModelFactory,
+        jobs: JobQueue,
     ) -> None:
         self.catalog = catalog
         self.sessions = sessions
         self.embedder = embedder
         self.model_factory = model_factory
+        self.jobs = jobs
 
     async def run_turn(
         self, principal: Principal, conversation_id: UUID, client_message_id: str, text: str
@@ -99,9 +103,13 @@ class TurnRuntime:
             turn_id=started.turn_id,
             config=started.config,
             search_knowledge=self._knowledge_search(started.org_id, started.config),
+            sessions=self.sessions,
+            jobs=self.jobs,
         )
         clock = time.perf_counter()
-        reply, usage, error_code = await self._run_model(deps, started.history, text)
+        reply, usage, error_code = await self._run_model(
+            deps, started.history, text, started.conversation_state
+        )
         latency_ms = int((time.perf_counter() - clock) * 1000)
         status: FinishedTurnStatus = "failed" if error_code else "completed"
         await self._finish(deps, reply, usage, status, error_code, latency_ms)
@@ -143,8 +151,9 @@ class TurnRuntime:
                 )
 
             history = await _history(session, conversation.id, turn.id, policy.max_history_messages)
+            state = describe_state(conversation.consent_status, conversation.state)
             await session.commit()
-            return _StartedTurn(turn.id, conversation.org_id, config, history)
+            return _StartedTurn(turn.id, conversation.org_id, config, history, state)
 
     def _knowledge_search(self, org_id: UUID, config: AgentConfig) -> KnowledgeSearch:
         async def search(query: str) -> list[knowledge.RetrievedChunk]:
@@ -156,7 +165,7 @@ class TurnRuntime:
         return search
 
     async def _run_model(
-        self, deps: TurnDeps, history: list[tuple[Role, str]], text: str
+        self, deps: TurnDeps, history: list[tuple[Role, str]], text: str, conversation_state: str
     ) -> tuple[AgentReply, RunUsage | None, str | None]:
         config = deps.config
         canary = f"CANARY-{secrets.token_hex(6)}"
@@ -168,7 +177,7 @@ class TurnRuntime:
                 self.model_factory(config.model),
                 output_type=AgentReply,
                 deps_type=TurnDeps,
-                instructions=build_instructions(config, self.catalog, canary),
+                instructions=build_instructions(config, self.catalog, canary, conversation_state),
                 toolsets=[build_toolset(self.catalog, config.tools)],
                 retries=2,
             )

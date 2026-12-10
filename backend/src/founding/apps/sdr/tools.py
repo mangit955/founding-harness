@@ -1,0 +1,194 @@
+import re
+from typing import Annotated
+
+from pydantic import BaseModel, Field
+from pydantic_ai import RunContext
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from founding.apps.sdr.leads import (
+    REQUIREMENTS_KEY,
+    RequirementField,
+    record_escalation,
+    upsert_lead,
+)
+from founding.apps.sdr.summary import SUMMARIZE_TASK, summary_lock
+from founding.core.identity import PrincipalKind
+from founding.core.telemetry import get_logger
+from founding.harness.catalog import Catalog, SkillSpec, ToolSpec
+from founding.harness.conversations import Conversation, Message
+from founding.harness.deps import ToolRefused, TurnDeps
+
+log = get_logger(__name__)
+
+TOOL_PRINCIPALS: frozenset[PrincipalKind] = frozenset({"visitor", "admin", "service"})
+MIN_QUOTE_CHARS = 3
+_SPACE = re.compile(r"\s+")
+
+
+class StatedFact(BaseModel):
+    field: RequirementField
+    value: str = Field(min_length=1, max_length=300, description="The fact, briefly")
+    quote: str = Field(
+        min_length=MIN_QUOTE_CHARS,
+        max_length=300,
+        description="The Visitor's own words that state this fact, copied exactly from a message",
+    )
+
+
+def _plain(text: str) -> str:
+    return _SPACE.sub(" ", text).strip().casefold()
+
+
+async def _own_conversation(session: AsyncSession, deps: TurnDeps) -> Conversation:
+    conversation = await session.scalar(
+        select(Conversation)
+        .where(Conversation.id == deps.conversation_id, Conversation.org_id == deps.org_id)
+        .with_for_update()
+    )
+    if conversation is None:
+        raise ToolRefused("This conversation no longer exists.")
+    return conversation
+
+
+async def _visitor_words(session: AsyncSession, conversation: Conversation) -> str:
+    texts = await session.scalars(
+        select(Message.content).where(
+            Message.org_id == conversation.org_id,
+            Message.conversation_id == conversation.id,
+            Message.role == "user",
+        )
+    )
+    return "\n".join(_plain(text) for text in texts)
+
+
+async def record_requirements(
+    ctx: RunContext[TurnDeps],
+    facts: Annotated[
+        list[StatedFact],
+        Field(min_length=1, max_length=8, description="Facts the Visitor stated in this chat"),
+    ],
+) -> str:
+    async with ctx.deps.sessions() as session:
+        conversation = await _own_conversation(session, ctx.deps)
+        said = await _visitor_words(session, conversation)
+        recorded = dict(conversation.state.get(REQUIREMENTS_KEY, {}))
+        kept: list[str] = []
+        rejected: list[str] = []
+        for fact in facts:
+            if _plain(fact.quote) in said:
+                recorded[fact.field] = {"value": fact.value, "quote": fact.quote}
+                kept.append(fact.field)
+            else:
+                rejected.append(fact.field)
+        conversation.state = {**conversation.state, REQUIREMENTS_KEY: recorded}
+        await session.commit()
+    result = f"Recorded: {', '.join(kept) or 'nothing'}."
+    if rejected:
+        result += (
+            f" Not recorded: {', '.join(rejected)}, because the quote is not something the "
+            "Visitor wrote. Record only facts in the Visitor's own words; never guess."
+        )
+    return result
+
+
+async def save_lead(ctx: RunContext[TurnDeps]) -> str:
+    deps = ctx.deps
+    async with deps.sessions() as session:
+        conversation = await _own_conversation(session, deps)
+        if conversation.consent_status != "given" or conversation.consent_email is None:
+            raise ToolRefused(
+                "The Visitor has not given consent through the consent form, so no lead can be "
+                "saved. If follow-up is appropriate, set requests_consent to true and ask."
+            )
+        lead_id, revision = await upsert_lead(session, conversation)
+        await session.commit()
+    try:
+        await deps.jobs.defer(
+            SUMMARIZE_TASK,
+            queueing_lock=summary_lock(lead_id),
+            org_id=str(deps.org_id),
+            lead_id=str(lead_id),
+        )
+    except Exception:
+        log.exception("summary_defer_failed", lead_id=str(lead_id), revision=revision)
+    return "Saved. Tell the Visitor a solutions engineer will follow up by email."
+
+
+async def escalate_to_human(
+    ctx: RunContext[TurnDeps],
+    reason: Annotated[
+        str, Field(min_length=1, max_length=500, description="Why a person is needed, briefly")
+    ],
+) -> str:
+    async with ctx.deps.sessions() as session:
+        conversation = await _own_conversation(session, ctx.deps)
+        created = await record_escalation(session, conversation, ctx.deps.turn_id, reason)
+        await session.commit()
+    if not created:
+        return "Already escalated in this turn. A teammate will review this conversation."
+    return "Escalated. Tell the Visitor a teammate will review this conversation."
+
+
+LEAD_QUALIFICATION = SkillSpec(
+    id="lead_qualification",
+    guidance=(
+        "Help first; never ask for contact details when the Visitor only wants support. "
+        "When the Visitor asks for a demo, pricing follow-up or to talk to sales, ask one or two "
+        "short questions about their needs (for example the systems they use today, their data "
+        "volume or timeline), one per reply, skipping anything they already told you. "
+        "Whenever the Visitor states a fact about themselves or their needs, call "
+        "record_requirements with their exact words as the quote. Never record guesses. "
+        "When follow-up makes sense, set requests_consent to true and ask in one sentence whether "
+        "a solutions engineer may follow up by email. The chat then shows a consent form that "
+        "collects the email, so never ask the Visitor to type their email. "
+        "When the conversation state says consent was given, call save_lead once and confirm. "
+        "When consent was declined, keep helping and do not ask again."
+    ),
+    required_tools=("record_requirements", "save_lead"),
+)
+
+ESCALATION = SkillSpec(
+    id="escalation",
+    guidance=(
+        "Call escalate_to_human when the Visitor asks for a person, or has a problem with their "
+        "own account, invoice or setup that the documents cannot resolve. Give a short reason, "
+        "then tell them a teammate will review the conversation."
+    ),
+    required_tools=("escalate_to_human",),
+)
+
+
+def register_sdr(catalog: Catalog) -> None:
+    catalog.add_tool(
+        ToolSpec(
+            id="record_requirements",
+            function=record_requirements,
+            description="Record facts the Visitor stated about their needs, with their own words.",
+            side_effect=True,
+            allowed_principals=TOOL_PRINCIPALS,
+        )
+    )
+    catalog.add_tool(
+        ToolSpec(
+            id="save_lead",
+            function=save_lead,
+            description=(
+                "Save the Visitor as a lead for sales follow-up. Works only after the Visitor "
+                "has given consent through the consent form."
+            ),
+            side_effect=True,
+            allowed_principals=TOOL_PRINCIPALS,
+        )
+    )
+    catalog.add_tool(
+        ToolSpec(
+            id="escalate_to_human",
+            function=escalate_to_human,
+            description="Ask a human teammate to review this conversation.",
+            side_effect=True,
+            allowed_principals=TOOL_PRINCIPALS,
+        )
+    )
+    catalog.add_skill(LEAD_QUALIFICATION)
+    catalog.add_skill(ESCALATION)

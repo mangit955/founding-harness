@@ -4,10 +4,11 @@ from typing import Any
 
 from pydantic_ai import ModelRetry, RunContext, Tool, ToolDenied
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, ToolsetTool, WrapperToolset
+from pydantic_core import to_jsonable_python
 
 from founding.core.telemetry import get_logger, redact_values
 from founding.harness.catalog import Catalog
-from founding.harness.deps import ToolCallRecord, ToolCallStatus, TurnDeps
+from founding.harness.deps import ToolCallRecord, ToolCallStatus, ToolRefused, TurnDeps
 
 log = get_logger(__name__)
 
@@ -48,6 +49,10 @@ class ToolGate(WrapperToolset[TurnDeps]):
             result = await super().call_tool(name, tool_args, ctx, tool)
         except ModelRetry:
             raise
+        except ToolRefused as refusal:
+            _record(ctx.deps, name, tool_args, "denied", str(refusal), started)
+            log.warning("tool_refused", tool=name, reason=str(refusal))
+            return ToolDenied(str(refusal))
         except Exception as error:
             _record(ctx.deps, name, tool_args, "error", type(error).__name__, started)
             log.exception("tool_error", tool=name)
@@ -70,6 +75,6 @@ def _record(
     detail: str | None,
     started: float,
 ) -> None:
-    safe_args = redact_values(args)
+    safe_args = redact_values(to_jsonable_python(args))
     latency_ms = int((time.perf_counter() - started) * 1000)
     deps.tool_calls.append(ToolCallRecord(tool, safe_args, status, detail, latency_ms))

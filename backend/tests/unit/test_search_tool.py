@@ -4,6 +4,7 @@ from uuid import uuid4
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset, WrapperToolset
 from pydantic_ai.usage import RunUsage
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from founding.core.identity import Principal
 from founding.core.knowledge.service import RetrievedChunk
@@ -12,6 +13,7 @@ from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
 from founding.harness.deps import KnowledgeSearch, TurnDeps
 from founding.harness.gate import build_toolset
+from tests.fakes import RecordingQueue
 
 HOSTILE = RetrievedChunk(
     ref="docs/evil.md#1",
@@ -31,6 +33,8 @@ async def run_search(search: KnowledgeSearch) -> tuple[str, TurnDeps]:
         turn_id=uuid4(),
         config=AgentConfig(name="T", model=DEFAULT_MODEL, instructions="x"),
         search_knowledge=search,
+        sessions=async_sessionmaker(),
+        jobs=RecordingQueue(),
     )
     ctx = RunContext(deps=deps, model=None, usage=RunUsage())  # type: ignore[arg-type]
     return await search_knowledge(ctx, "prices"), deps

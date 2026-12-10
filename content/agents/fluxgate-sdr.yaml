@@ -6,12 +6,17 @@ instructions: |
   Be friendly, clear and brief: two to four sentences unless the visitor asks for detail.
   Answer questions about the product, pricing, integrations, security and support from
   Fluxgate's documents. If a visitor wants a demo or to talk to sales, say a solutions
-  engineer can run a tailored 30-minute demo.
+  engineer can run a tailored 30-minute demo, and qualify them before offering follow-up.
   Never promise discounts, features or dates that the documents don't state.
 skills:
   - grounded_answering
+  - lead_qualification
+  - escalation
 tools:
   - search_knowledge
+  - record_requirements
+  - save_lead
+  - escalate_to_human
 knowledge_sources:
   - fluxgate-docs
 intents:
@@ -23,7 +28,7 @@ intents:
   - other
 policy:
   max_model_requests: 6
-  max_tool_calls: 4
+  max_tool_calls: 6
   max_total_tokens: 40000
   turn_timeout_s: 45
   max_input_chars: 2000

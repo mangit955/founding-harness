@@ -27,6 +27,8 @@ from founding.harness.deps import ToolCallStatus
 from founding.harness.reply import AgentReply, Grounding
 
 Channel = Literal["live", "playground", "eval"]
+ConsentStatus = Literal["given", "declined"]
+LIVE_SCOPE = "live"
 TurnStatus = Literal["running", "completed", "failed", "interrupted"]
 FinishedTurnStatus = Literal["completed", "failed"]
 FINISHED_TURN_STATUSES: tuple[FinishedTurnStatus, ...] = get_args(FinishedTurnStatus)
@@ -38,7 +40,13 @@ class Conversation(OrgScoped, TimestampMixin, Base):
     agent_id: Mapped[UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), index=True)
     version_id: Mapped[UUID] = mapped_column(ForeignKey("agent_versions.id"))
     channel: Mapped[Channel] = mapped_column(String(16))
+    scope: Mapped[str] = mapped_column(String(64), default=LIVE_SCOPE, server_default=LIVE_SCOPE)
     visitor_id: Mapped[str] = mapped_column(String(64))
+    state: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    consent_status: Mapped[ConsentStatus | None] = mapped_column(String(16))
+    consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    consent_text: Mapped[str | None] = mapped_column(Text)
+    consent_email: Mapped[str | None] = mapped_column(String(320))
 
 
 class Turn(OrgScoped, Base):

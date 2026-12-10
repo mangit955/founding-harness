@@ -5,6 +5,8 @@ from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
 from founding.api.deps import KnowledgeIngesterDep, RuntimeDep, SessionDep, ViewerDep
+from founding.api.routers.sdr import EscalationOut, LeadSummaryOut
+from founding.apps.sdr.leads import leads_for_conversation, list_escalations
 from founding.core.db import get_in_org
 from founding.core.identity import PERMISSIONS, Permission, PrincipalKind, get_org
 from founding.core.knowledge.models import KnowledgeSource
@@ -20,6 +22,7 @@ from founding.harness.agents import Agent, list_agents, list_versions
 from founding.harness.context import Role
 from founding.harness.conversations import (
     Channel,
+    ConsentStatus,
     Conversation,
     TurnStatus,
     list_conversations,
@@ -99,6 +102,7 @@ class ConversationSummaryOut(FromRow):
     id: UUID
     agent_id: UUID
     channel: Channel
+    consent_status: ConsentStatus | None
     created_at: datetime
 
 
@@ -108,6 +112,7 @@ class ConversationMessageOut(FromRow):
     citations: list[str]
     intent: str | None
     grounding: str | None
+    requests_consent: bool
 
 
 class TurnOut(FromRow):
@@ -120,8 +125,12 @@ class TurnOut(FromRow):
 
 
 class ConversationOut(ConversationSummaryOut):
+    consent_at: datetime | None
+    state: dict[str, object]
     messages: list[ConversationMessageOut]
     turns: list[TurnOut]
+    leads: list[LeadSummaryOut]
+    escalations: list[EscalationOut]
 
 
 @router.get("/me")
@@ -219,9 +228,15 @@ async def get_conversation(
     conversation = await get_in_org(session, Conversation, principal.org_id, conversation_id)
     messages = await list_messages(session, conversation)
     turns = await list_turns(session, conversation)
+    leads = await leads_for_conversation(session, conversation)
+    escalations = await list_escalations(session, principal.org_id, conversation.id)
     summary = ConversationSummaryOut.model_validate(conversation)
     return ConversationOut(
         **summary.model_dump(),
+        consent_at=conversation.consent_at,
+        state=conversation.state,
         messages=[ConversationMessageOut.model_validate(m) for m in messages],
         turns=[TurnOut.model_validate(t) for t in turns],
+        leads=[LeadSummaryOut.model_validate(lead) for lead in leads],
+        escalations=[EscalationOut.model_validate(e) for e in escalations],
     )

@@ -9,8 +9,17 @@ from founding.core.identity import issue_visitor_token
 from founding.core.knowledge.service import CitedSource, describe_refs
 from founding.core.settings import get_settings
 from founding.harness.agents import find_live_agent
+from founding.harness.consent import (
+    CONSENT_TEXT,
+    ConsentAlreadyGiven,
+    ConsentDecision,
+    ConsentNotRequested,
+    InvalidEmail,
+    record_consent,
+)
 from founding.harness.conversations import (
     AgentNotLive,
+    ConsentStatus,
     ConversationNotFound,
     get_own_conversation,
     list_messages,
@@ -57,6 +66,17 @@ class MessageOut(BaseModel):
     intent: str | None = None
     grounding: str | None = None
     requests_consent: bool = False
+    consent_text: str | None = None
+
+
+class ConsentIn(BaseModel):
+    decision: ConsentDecision
+    email: str | None = Field(default=None, max_length=320)
+
+
+class ConsentOut(BaseModel):
+    status: ConsentStatus | None
+    text: str
 
 
 class TurnOut(BaseModel):
@@ -82,6 +102,7 @@ def _message_out(
         intent=reply.intent,
         grounding=reply.grounding.value,
         requests_consent=reply.requests_consent,
+        consent_text=CONSENT_TEXT if reply.requests_consent else None,
     )
 
 
@@ -163,3 +184,36 @@ async def send_message(
     cited = await _cited_sources(session, principal.org_id, result.reply.citations)
     reply = _message_out("assistant", result.reply.message, result.reply, cited)
     return TurnOut(turn_id=result.turn_id, status=result.status, reply=reply)
+
+
+@router.get("/conversations/{conversation_id}/consent")
+async def get_consent(
+    conversation_id: UUID, principal: VisitorDep, session: SessionDep
+) -> ConsentOut:
+    try:
+        conversation = await get_own_conversation(session, principal, conversation_id)
+    except ConversationNotFound as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found") from error
+    return ConsentOut(status=conversation.consent_status, text=CONSENT_TEXT)
+
+
+@router.post("/conversations/{conversation_id}/consent")
+async def give_or_decline_consent(
+    conversation_id: UUID, body: ConsentIn, principal: VisitorDep, session: SessionDep
+) -> ConsentOut:
+    try:
+        conversation = await record_consent(
+            session, principal, conversation_id, body.decision, body.email
+        )
+    except ConversationNotFound as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found") from error
+    except InvalidEmail as error:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, {"code": "invalid_email", "message": str(error)}
+        ) from error
+    except (ConsentNotRequested, ConsentAlreadyGiven) as error:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, {"code": "consent_conflict", "message": str(error)}
+        ) from error
+    await session.commit()
+    return ConsentOut(status=conversation.consent_status, text=CONSENT_TEXT)

@@ -1,5 +1,7 @@
 from uuid import uuid4
 
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
 from founding.apps import build_catalog
 from founding.core.identity import Principal
 from founding.harness.builtin import DEFAULT_MODEL
@@ -7,6 +9,7 @@ from founding.harness.catalog import Catalog, ToolSpec
 from founding.harness.config import AgentConfig
 from founding.harness.deps import TurnDeps
 from founding.harness.gate import denial_reason
+from tests.fakes import RecordingQueue
 
 
 async def _noop_search(_query: str) -> list[object]:
@@ -24,6 +27,8 @@ def deps(tools: list[str], kind: str = "visitor", same_org: bool = True) -> Turn
         turn_id=uuid4(),
         config=config,
         search_knowledge=_noop_search,  # type: ignore[arg-type]
+        sessions=async_sessionmaker(),
+        jobs=RecordingQueue(),
     )
 
 
@@ -66,7 +71,7 @@ def test_preconditions_are_checked() -> None:
     catalog = build_catalog()
     catalog.add_tool(
         ToolSpec(
-            "save_lead",
+            "book_meeting",
             lambda: None,
             "Save a lead.",
             side_effect=True,
@@ -74,4 +79,7 @@ def test_preconditions_are_checked() -> None:
             precondition=lambda _deps: "consent has not been given",
         )
     )
-    assert denial_reason(catalog, "save_lead", deps(["save_lead"])) == "consent has not been given"
+    assert (
+        denial_reason(catalog, "book_meeting", deps(["book_meeting"]))
+        == "consent has not been given"
+    )

@@ -74,6 +74,19 @@ services:
       timeout: 3s
       retries: 20
 
+  worker:
+    <<: *app
+    command: ["founding", "worker"]
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "founding", "worker-alive"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
 volumes:
   pgdata:
   blobs:

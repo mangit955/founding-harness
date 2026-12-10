@@ -13,7 +13,7 @@ from sqlalchemy.engine import make_url
 
 from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig
-from tests.fakes import FakeEmbedder, ScriptedModel
+from tests.fakes import FakeEmbedder, RecordingQueue, ScriptedModel
 from tests.staff_tokens import local_verifier
 
 BASE_URL = os.environ.get(
@@ -104,13 +104,14 @@ def chat_client(migrated_db: None) -> ChatClientFactory:
 
     @asynccontextmanager
     async def make(
-        model: ScriptedModel, catalog: Catalog | None = None
+        model: ScriptedModel, catalog: Catalog | None = None, jobs: RecordingQueue | None = None
     ) -> AsyncIterator[AsyncClient]:
         runtime = TurnRuntime(
             catalog=catalog or build_catalog(),
             sessions=get_sessionmaker(),
             embedder=FakeEmbedder(),
             model_factory=model.factory(),
+            jobs=jobs or RecordingQueue(),
         )
         transport = ASGITransport(app=create_app(runtime=runtime, staff_verifier=local_verifier()))
         async with AsyncClient(transport=transport, base_url="http://test") as http:
