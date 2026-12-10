@@ -1,4 +1,4 @@
-.PHONY: up down check test fmt
+.PHONY: up down check test fmt web web-dev
 
 up:      ## build and start the stack, wait until healthy
 	docker compose up -d --build --wait
@@ -14,3 +14,9 @@ test:
 
 fmt:
 	cd backend && uv run ruff format . && uv run ruff check . --fix
+
+web:     ## type check and build the web app (the API serves web/dist)
+	cd web && npm ci && npm run build
+
+web-dev: ## web dev server on :5173, forwarding API calls to :8000
+	cd web && npm run dev

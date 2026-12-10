@@ -42,6 +42,22 @@ jobs:
       - name: Tests
         run: uv run pytest -q
 
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Type check and build
+        run: npm run build
+
   compose-smoke:
     runs-on: ubuntu-latest
     steps:
@@ -50,5 +66,7 @@ jobs:
       - name: Start stack and wait for health checks
         run: docker compose up -d --build --wait --wait-timeout 300
       - run: curl --fail --silent localhost:8000/readyz
+      - name: The API serves the chat page
+        run: curl --fail --silent localhost:8000/chat/fluxgate/sdr | grep -q '<div id="root">'
       - if: failure()
         run: docker compose logs

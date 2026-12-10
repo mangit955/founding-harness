@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     embedding_cache_dir: Path = Field(
         default=Path("./var/models"), description="Where the embedding model is downloaded."
     )
+    web_dir: Path = Field(
+        default=Path("../web/dist"),
+        description="The built web app. If it is missing, the API runs without serving pages.",
+    )
     content_dir: Path = Field(
         default=Path("../content"), description="Seed content: Fluxgate docs and agent configs."
     )
