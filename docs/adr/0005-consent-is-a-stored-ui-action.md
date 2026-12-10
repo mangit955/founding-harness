@@ -16,7 +16,7 @@ The SDR Agent may save a Visitor as a Lead only after the Visitor agrees to be c
 
 **The model sees the decision as a Visitor event.** The click goes into the model's history as a Visitor message at the time it happened: "(consent form) I agree to be contacted by email." or "(consent form) I decline to be contacted." The state block in the instructions also lists the consent status.
 
-**Facts come from the Visitor's own words.** `record_requirements` takes each fact with a quote, and drops any fact whose quote is not in one of this Conversation's Visitor messages. Commercial intent is a judgement, not a stated fact, so the summary job sets it, not the chat model.
+**Facts must be anchored in the Visitor's words.** `record_requirements` takes each fact with a quote, and drops any fact whose quote is not in one of this Conversation's Visitor messages. The check ties a fact to something the Visitor wrote; it does not prove the model's value matches the quote, which the eval cases in slice 4 score. Commercial intent is a judgement, not a stated fact, so the summary job sets it, not the chat model.
 
 ## Consequences
 

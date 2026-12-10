@@ -18,7 +18,7 @@ from founding.apps.sdr.leads import (
     NextAction,
     unsummarized_leads,
 )
-from founding.core.db import get_sessionmaker
+from founding.core.db import get_in_org, get_sessionmaker
 from founding.core.inference import build_model
 from founding.core.jobs import ProcrastinateQueue, retry_stalled_jobs
 from founding.core.telemetry import get_logger, redact
@@ -67,7 +67,7 @@ async def _lead_context(session: AsyncSession, lead: Lead) -> tuple[str, str] | 
     )
     if conversation is None:
         return None
-    version = await session.get_one(AgentVersion, conversation.version_id)
+    version = await get_in_org(session, AgentVersion, lead.org_id, conversation.version_id)
     transcript = "\n".join(
         f"{message.role}: {redact(message.content)}"
         for message in await list_messages(session, conversation)
@@ -104,9 +104,14 @@ async def summarize_lead(
     assessment = (await agent.run(prompt, model_settings={"temperature": 0.2})).output
 
     async with sessions() as session:
-        await session.execute(
+        written = await session.scalar(
             update(Lead)
-            .where(Lead.id == lead_id, Lead.org_id == org_id, Lead.revision == revision)
+            .where(
+                Lead.id == lead_id,
+                Lead.org_id == org_id,
+                Lead.revision == revision,
+                Lead.summarized_revision.is_distinct_from(revision),
+            )
             .values(
                 summary=assessment.summary,
                 next_action=assessment.next_action,
@@ -114,8 +119,12 @@ async def summarize_lead(
                 commercial_intent=assessment.commercial_intent,
                 summarized_revision=revision,
             )
+            .returning(Lead.id)
         )
         await session.commit()
+    if written is None:
+        log.info("lead_summary_superseded", lead_id=str(lead_id), revision=revision)
+        return "skipped"
     log.info("lead_summarized", lead_id=str(lead_id), revision=revision)
     return "summarized"
 

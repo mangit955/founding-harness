@@ -362,7 +362,7 @@ async def _history(
     rows = list(await session.scalars(earlier))[-limit:]
     history: list[tuple[Role, str]] = [(message.role, message.content) for message in rows]
     decided_at = conversation.consent_at
-    if conversation.consent_status in CONSENT_EVENT and decided_at is not None:
+    if conversation.consent_status is not None and decided_at is not None:
         before = sum(1 for message in rows if message.created_at <= decided_at)
         history.insert(before, ("user", CONSENT_EVENT[conversation.consent_status]))
     return history

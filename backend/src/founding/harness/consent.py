@@ -1,5 +1,4 @@
 from datetime import UTC, datetime
-from typing import Literal
 from uuid import UUID
 
 from email_validator import EmailNotValidError, validate_email
@@ -7,6 +6,7 @@ from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from founding.core.identity import Principal
+from founding.harness.context import ConsentStatus
 from founding.harness.conversations import Conversation, Message, get_own_conversation
 
 CONSENT_TEXT = (
@@ -14,7 +14,7 @@ CONSENT_TEXT = (
     "and contact me about my enquiry."
 )
 
-ConsentDecision = Literal["given", "declined"]
+ConsentDecision = ConsentStatus
 
 
 class InvalidEmail(ValueError):

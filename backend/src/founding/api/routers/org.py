@@ -19,10 +19,9 @@ from founding.core.knowledge.service import (
 from founding.core.settings import get_settings
 from founding.core.storage import LocalBlobStore
 from founding.harness.agents import Agent, list_agents, list_versions
-from founding.harness.context import Role
+from founding.harness.context import ConsentStatus, Role
 from founding.harness.conversations import (
     Channel,
-    ConsentStatus,
     Conversation,
     TurnStatus,
     list_conversations,

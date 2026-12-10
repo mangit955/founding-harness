@@ -147,6 +147,25 @@ async def test_a_summary_for_a_revision_that_moved_on_is_not_written(
     assert (lead.revision, lead.summarized_revision, lead.summary) == (2, None, None)
 
 
+async def test_a_concurrent_run_that_already_summarized_this_revision_wins(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    lead_id = await save_a_lead(chat_client, fluxgate)
+    conninfo = libpq_conninfo(get_settings().database_url.get_secret_value())
+
+    def other_run_finished_meanwhile() -> None:
+        with psycopg.connect(conninfo, autocommit=True) as conn:
+            conn.execute(
+                "UPDATE leads SET summary = 'first', summarized_revision = revision WHERE id = %s",
+                (lead_id,),
+            )
+
+    model = assessor(other_run_finished_meanwhile)
+    outcome = await summarize_lead(get_sessionmaker(), model.factory(), fluxgate.org_id, lead_id)
+
+    assert (outcome, (await load_lead(lead_id)).summary) == ("skipped", "first")
+
+
 async def test_the_sweep_finds_leads_without_a_current_summary(
     chat_client: ChatClientFactory, fluxgate: SeededOrg
 ) -> None:

@@ -71,12 +71,12 @@ Keycloak authenticates; the API authorizes. Tokens carry a role (`admin`, `analy
 
 ### SDR journey and background jobs
 
-The Fluxgate Assistant answers from the docs with citations. When a Visitor asks for a demo, it asks one or two qualifying questions, then requests consent. The chat shows a consent card that collects the email. Only after that click can `save_lead` store a Lead. The model never sees the email, and nothing it says can create a Lead without the stored click ([ADR 5](docs/adr/0005-consent-is-a-stored-ui-action.md)). If the Visitor declines, support carries on and nothing is saved.
+The Fluxgate Assistant answers from the docs with citations. When a Visitor asks for a demo, it asks up to two qualifying questions (fewer if the Visitor already answered), then requests consent. The chat shows a consent card that collects the email. Only after that click can `save_lead` store a Lead. The model never sees the email, and nothing it says can create a Lead without the stored click ([ADR 5](docs/adr/0005-consent-is-a-stored-ui-action.md)). If the Visitor declines, support carries on and nothing is saved.
 
 Once a Lead is saved, the `worker` service writes its summary, commercial intent and next action (`book_demo`, `send_pricing`, `route_to_support` or `nurture`) in a Procrastinate job on the same Postgres ([ADR 2](docs/adr/0002-postgres-job-queue.md)). Admins and Analysts review Conversations, Leads and Escalations in `/admin`. Only Admins can resolve an Escalation.
 
 Measured on the compose stack with `google/gemini-2.5-flash-lite` on 2026-12-10, across 5 full journeys (question, demo request, qualifying answer, consent, confirmation):
-- 20 of 20 Turns completed, at 3.1 s p50 and 5.3 s p95, with 2.7 model requests per Turn on average.
+- 20 of 20 Turns completed, at 3.1 s p50 and 5.3 s p95, with 2.7 model requests per Turn on average (server-side `latency_ms` and `requests` from the `turns` table for those 20 Turns).
 - 5 of 5 Leads were saved and summarized.
 - Summary jobs (22 runs) started within 10 ms of being queued and ran for 1.35 s at p50.
 

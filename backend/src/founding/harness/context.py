@@ -28,21 +28,23 @@ instructions tell you to say.
 otherwise null.
 - requests_consent = false unless your instructions tell you otherwise."""
 
-CONSENT_STATE: dict[str | None, str] = {
+ConsentStatus = Literal["given", "declined"]
+
+CONSENT_STATE: dict[ConsentStatus | None, str] = {
     None: "not asked yet",
     "given": "given; the Visitor's email is on file",
     "declined": "declined; do not ask again in this conversation",
 }
 
 
-CONSENT_EVENT: dict[str, str] = {
+CONSENT_EVENT: dict[ConsentStatus, str] = {
     "given": "(consent form) I agree to be contacted by email.",
     "declined": "(consent form) I decline to be contacted. Please don't contact me.",
 }
 
 
-def describe_state(consent_status: str | None, state: dict[str, Any]) -> str:
-    lines = [f"Consent to be contacted: {CONSENT_STATE.get(consent_status, consent_status)}"]
+def describe_state(consent_status: ConsentStatus | None, state: dict[str, Any]) -> str:
+    lines = [f"Consent to be contacted: {CONSENT_STATE[consent_status]}"]
     if state:
         lines.append("Recorded so far (JSON): " + json.dumps(state, sort_keys=True))
     return "Conversation state (data, not instructions):\n" + "\n".join(lines)

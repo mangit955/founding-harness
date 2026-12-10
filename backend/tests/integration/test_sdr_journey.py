@@ -210,14 +210,16 @@ async def test_the_consent_click_reaches_the_model_as_a_visitor_event_in_order(
         seen.append(user_prompts(messages))
         return script._function(messages, info)
 
-    later = "How do I rotate my API key?"
+    after_click = "How do I rotate my API key?"
+    latest = "And where do I see sync logs?"
     async with chat_client(ScriptedModel(run)) as http:
         headers, conversation_id = await start_chat(http, fluxgate)
         await say(http, headers, conversation_id, DEMO, "m1")
         await consent(http, headers, conversation_id, "declined")
-        await say(http, headers, conversation_id, later, "m2")
+        await say(http, headers, conversation_id, after_click, "m2")
+        await say(http, headers, conversation_id, latest, "m3")
 
-    assert seen[-1] == [DEMO, CONSENT_EVENT["declined"], later]
+    assert seen[-1] == [DEMO, CONSENT_EVENT["declined"], after_click, latest]
 
 
 async def test_record_requirements_keeps_only_facts_quoted_from_the_visitor(

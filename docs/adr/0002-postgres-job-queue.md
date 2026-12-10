@@ -22,7 +22,7 @@ The stack already has to run on a laptop with one `docker compose up`. Every ext
 **At-least-once delivery, idempotent steps.** A job can run twice: a retry after a timeout, or a worker that dies after writing but before acking. It can also never run, if the process dies between the Lead's commit and the `defer`. So:
 
 - `save_lead` defers the summary *after* the Lead commits, with `queueing_lock = lead id`. A second defer for the same Lead while one is queued is a no-op.
-- Each Lead has a `revision` that every upsert increments. The job reads the revision, calls the model, then writes with `WHERE revision = <seen>` and sets `summarized_revision`. If the Lead changed meanwhile, the write matches no row, and the newer revision gets its own run. If `summarized_revision == revision`, the job skips without a model call.
+- Each Lead has a `revision` that every upsert increments. The job reads the revision, calls the model, then writes with `WHERE revision = <seen> AND summarized_revision IS DISTINCT FROM <seen>` and sets `summarized_revision`. Two runs racing on the same revision write once. If the Lead changed meanwhile, the write matches no row, and the newer revision gets its own run. If `summarized_revision == revision`, the job skips without a model call.
 - A periodic `sdr:sweep` job runs every minute. It re-queues stalled jobs (no heartbeat for 60 seconds) and re-defers any Lead left unsummarized for more than a minute, so a lost `defer` heals itself. It stops retrying a Lead after a day.
 - `summarize_lead` retries up to 5 times with exponential backoff.
 

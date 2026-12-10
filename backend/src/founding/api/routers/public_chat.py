@@ -17,9 +17,9 @@ from founding.harness.consent import (
     InvalidEmail,
     record_consent,
 )
+from founding.harness.context import ConsentStatus
 from founding.harness.conversations import (
     AgentNotLive,
-    ConsentStatus,
     ConversationNotFound,
     get_own_conversation,
     list_messages,

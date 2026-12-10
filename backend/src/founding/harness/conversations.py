@@ -22,12 +22,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 from founding.core.db import Base, NotFound, OrgScoped, TimestampMixin
 from founding.core.identity import AccessDenied, Principal
 from founding.harness.agents import Agent
-from founding.harness.context import Role
+from founding.harness.context import ConsentStatus, Role
 from founding.harness.deps import ToolCallStatus
 from founding.harness.reply import AgentReply, Grounding
 
 Channel = Literal["live", "playground", "eval"]
-ConsentStatus = Literal["given", "declined"]
 LIVE_SCOPE = "live"
 TurnStatus = Literal["running", "completed", "failed", "interrupted"]
 FinishedTurnStatus = Literal["completed", "failed"]
