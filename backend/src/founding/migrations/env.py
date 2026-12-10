@@ -6,7 +6,11 @@ from alembic import context
 from sqlalchemy.ext.asyncio import create_async_engine
 
 # Migrations are a composition root (like api and cli): they import every layer's tables.
-import founding.core.identity  # noqa: F401
+# Importing these modules registers their tables on Base.metadata (the imports look unused).
+import founding.core.identity
+import founding.core.knowledge.models
+import founding.harness.agents
+import founding.harness.conversations  # noqa: F401
 from founding.core.db import Base
 from founding.core.settings import get_settings
 
