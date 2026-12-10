@@ -84,6 +84,7 @@ jobs:
           quill=$(token quillstone-service "$QUILLSTONE_SERVICE_SECRET")
           curl --fail --silent -H "Authorization: Bearer $flux" localhost:8000/org/me | jq -e '.org.slug == "fluxgate" and .kind == "service"'
           agent=$(curl --fail --silent -H "Authorization: Bearer $flux" localhost:8000/org/agents | jq -r '.[0].id')
+          test "$(curl --silent -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $flux" localhost:8000/org/agents/$agent)" = 200
           test "$(curl --silent -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $quill" localhost:8000/org/agents/$agent)" = 404
           test "$(curl --silent -o /dev/null -w '%{http_code}' localhost:8000/org/agents)" = 401
       - name: The admin sign-in page is served

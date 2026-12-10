@@ -89,3 +89,20 @@ def test_no_secret_value_is_committed() -> None:
     passwords = [cred["value"] for u in REALM["users"] for cred in u.get("credentials", [])]
     assert secrets and passwords
     assert all(ENV_PLACEHOLDER.match(value) for value in secrets + passwords)
+
+
+def _user_profile() -> dict[str, Any]:
+    provider = REALM["components"]["org.keycloak.userprofile.UserProfileProvider"][0]
+    profile: dict[str, Any] = json.loads(provider["config"]["kc.user.profile.config"][0])
+    return profile
+
+
+def test_only_keycloak_admins_can_change_a_users_org() -> None:
+    profile = _user_profile()
+    org = next(a for a in profile["attributes"] if a["name"] == "org_id")
+    assert org["permissions"]["edit"] == ["admin"]
+    assert profile["unmanagedAttributePolicy"] in {"ADMIN_VIEW", "ADMIN_EDIT"}
+
+
+def test_password_guessing_is_throttled() -> None:
+    assert REALM["bruteForceProtected"] is True

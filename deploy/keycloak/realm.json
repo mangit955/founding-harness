@@ -3,6 +3,8 @@
   "displayName": "Founding Harness",
   "enabled": true,
   "sslRequired": "none",
+  "bruteForceProtected": true,
+  "failureFactor": 10,
   "registrationAllowed": false,
   "resetPasswordAllowed": false,
   "rememberMe": false,
