@@ -6,6 +6,7 @@ x-app: &app
   env_file: .env
   environment:
     DATABASE_URL: postgresql+psycopg://founding:founding@postgres:5432/founding
+    OIDC_JWKS_URL: http://keycloak:8080/realms/founding/protocol/openid-connect/certs
     BLOB_DIR: /data/blobs
   volumes:
     - blobs:/data/blobs
@@ -25,6 +26,33 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+      KC_HOSTNAME: http://localhost:8080
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      FOUNDING_DEMO_PASSWORD: ${FOUNDING_DEMO_PASSWORD:?}
+      FLUXGATE_SERVICE_SECRET: ${FLUXGATE_SERVICE_SECRET:?}
+      QUILLSTONE_SERVICE_SECRET: ${QUILLSTONE_SERVICE_SECRET:?}
+    ports: ["8080:8080"]
+    volumes:
+      - ./deploy/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000
+          && printf 'GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+          && grep -q '"status": "UP"' <&3
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 10s
 
   migrate:
     <<: *app
