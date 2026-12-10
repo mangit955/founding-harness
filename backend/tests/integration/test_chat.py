@@ -4,6 +4,7 @@ Each test drives the real HTTP API, runtime, gate, database and knowledge search
 Only the model is fake, so every behaviour here is a guarantee enforced in code.
 """
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ from httpx import AsyncClient
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, UserPromptPart
 from pydantic_ai.models.function import AgentInfo
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from founding.apps import build_catalog
 from founding.core.db import get_sessionmaker
@@ -21,7 +22,16 @@ from founding.harness.catalog import ToolSpec
 from founding.harness.conversations import Message, ToolCall, Turn, mark_stale_turns_interrupted
 from founding.harness.reply import FALLBACK_MESSAGE
 from tests.conftest import ChatClientFactory, SeededOrg, sdr_config, seed_org, start_chat
-from tests.fakes import ScriptedModel, answer, call, document_ids, grounded_model, tool_returns
+from tests.fakes import (
+    FakeEmbedder,
+    ScriptedModel,
+    answer,
+    call,
+    document_ids,
+    grounded_model,
+    retry_prompts,
+    tool_returns,
+)
 
 
 async def send(
@@ -165,9 +175,13 @@ async def test_a_tool_outside_the_version_never_runs(
         )
     )
 
+    told: list[str] = []
+
     def run(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        if not tool_returns(messages):
+        feedback = [str(part.content) for part in tool_returns(messages) + retry_prompts(messages)]
+        if not feedback:
             return call("save_lead", email="someone@example.com")
+        told.extend(feedback)
         return answer(
             info, message="I can't do that here.", grounding="not_applicable", intent="other"
         )
@@ -178,6 +192,7 @@ async def test_a_tool_outside_the_version_never_runs(
 
     assert response.json()["status"] == "completed"
     assert ran == []  # the SDR Version doesn't list save_lead, so the model was never given it
+    assert any("Unknown tool name: 'save_lead'" in text for text in told), told
 
 
 async def test_the_gate_denies_a_listed_tool_the_visitor_may_not_use(
@@ -235,7 +250,9 @@ async def test_an_invented_citation_is_sent_back_to_the_model_to_fix(
 
     reply = response.json()["reply"]
     assert response.json()["status"] == "completed"
-    assert [c["ref"] for c in reply["citations"]] != ["fluxgate-docs/made-up.md#9"]
+    assert len(reply["citations"]) == 1
+    assert reply["citations"][0]["ref"] != "fluxgate-docs/made-up.md#9"
+    assert reply["citations"][0]["ref"].startswith("fluxgate-docs/")
 
 
 async def test_a_model_that_keeps_inventing_citations_gets_the_fallback(
@@ -344,6 +361,157 @@ async def test_a_message_over_the_policy_length_is_rejected(
     assert response.status_code == 422
     assert response.json()["detail"]["code"] == "input_too_long"
     assert model.calls == 0
+
+
+# --- Concurrency and ordering ---------------------------------------------------------------
+
+
+def direct_answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    """Answers at once, without tools: exactly one model call per Turn."""
+    return answer(info, message="Hello!", grounding="not_applicable", intent="other")
+
+
+async def count_turns_and_replies(conversation_id: str) -> tuple[int, int]:
+    async with get_sessionmaker()() as session:
+        turns = await session.scalar(
+            select(func.count()).where(Turn.conversation_id == UUID(conversation_id))
+        )
+        replies = await session.scalar(
+            select(func.count()).where(
+                Message.conversation_id == UUID(conversation_id), Message.role == "assistant"
+            )
+        )
+    return turns or 0, replies or 0
+
+
+async def test_two_copies_of_one_message_at_once_run_the_model_once(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    model = ScriptedModel(direct_answer, delay=0.3)
+    async with chat_client(model) as http:
+        headers, conversation_id = await start_chat(http, fluxgate)
+        responses = await asyncio.gather(
+            send(http, headers, conversation_id, "Hi", "dup"),
+            send(http, headers, conversation_id, "Hi", "dup"),
+        )
+
+    codes = sorted(r.status_code for r in responses)
+    assert codes in ([200, 200], [200, 409])  # never a 500
+    assert model.calls == 1
+    assert await count_turns_and_replies(conversation_id) == (1, 1)
+
+
+async def test_two_resends_of_an_interrupted_turn_rerun_it_once(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    model = ScriptedModel(direct_answer, delay=0.3)
+    async with chat_client(model) as http:
+        headers, conversation_id = await start_chat(http, fluxgate)
+        an_hour_ago = datetime.now(UTC) - timedelta(hours=1)
+        await insert_running_turn(conversation_id, "crashed", started=an_hour_ago)
+        async with get_sessionmaker()() as session:
+            await mark_stale_turns_interrupted(session, older_than_s=300)
+            await session.commit()
+
+        question = "How much is Growth?"  # the text insert_running_turn stored
+        responses = await asyncio.gather(
+            send(http, headers, conversation_id, question, "crashed"),
+            send(http, headers, conversation_id, question, "crashed"),
+        )
+
+    assert sorted(r.status_code for r in responses) in ([200, 200], [200, 409])
+    assert model.calls == 1
+    assert await count_turns_and_replies(conversation_id) == (1, 1)
+
+
+async def test_the_turn_limit_holds_under_parallel_messages(
+    chat_client: ChatClientFactory, migrated_db: None, tmp_path: Path
+) -> None:
+    policy = sdr_config().policy.model_copy(update={"max_turns_per_conversation": 1})
+    org = await seed_org(sdr_config(policy=policy), tmp_path)
+    model = ScriptedModel(direct_answer, delay=0.1)
+    async with chat_client(model) as http:
+        headers, conversation_id = await start_chat(http, org)
+        responses = await asyncio.gather(
+            *(send(http, headers, conversation_id, "Hi", f"m{i}") for i in range(5))
+        )
+
+    assert sorted(r.status_code for r in responses) == [200, 422, 422, 422, 422]
+    assert model.calls == 1
+
+
+async def test_a_rerun_turn_sees_only_earlier_turns_and_the_transcript_stays_in_order(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    seen: list[list[str]] = []
+
+    def run(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append(
+            [
+                str(part.content)
+                for message in messages
+                if isinstance(message, ModelRequest)
+                for part in message.parts
+                if isinstance(part, UserPromptPart)
+            ]
+        )
+        return answer(
+            info, message=f"reply {len(seen)}", grounding="not_applicable", intent="other"
+        )
+
+    async with chat_client(ScriptedModel(run)) as http:
+        headers, conversation_id = await start_chat(http, fluxgate)
+        an_hour_ago = datetime.now(UTC) - timedelta(hours=1)
+        await insert_running_turn(conversation_id, "crashed", started=an_hour_ago)
+        async with get_sessionmaker()() as session:
+            await mark_stale_turns_interrupted(session, older_than_s=300)
+            await session.commit()
+        await send(http, headers, conversation_id, "A later question", "later")
+        await send(http, headers, conversation_id, "How much is Growth?", "crashed")
+        transcript = await http.get(
+            f"/public/conversations/{conversation_id}/messages", headers=headers
+        )
+
+    # The rerun of the first Turn must not see the later Turn as its history.
+    assert seen[-1] == ["How much is Growth?"]
+    assert [(m["role"], m["content"]) for m in transcript.json()] == [
+        ("user", "How much is Growth?"),
+        ("assistant", "reply 2"),
+        ("user", "A later question"),
+        ("assistant", "reply 1"),
+    ]
+
+
+async def test_reusing_a_message_id_for_different_text_is_rejected(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    async with chat_client(ScriptedModel(direct_answer)) as http:
+        headers, conversation_id = await start_chat(http, fluxgate)
+        await send(http, headers, conversation_id, "First question", "m1")
+        response = await send(http, headers, conversation_id, "A different question", "m1")
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "message_id_reused"
+
+
+async def test_api_startup_marks_stale_running_turns_interrupted(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    from founding.api.main import create_app
+    from founding.harness.runtime import TurnRuntime
+
+    async with chat_client(grounded_model()) as http:
+        _headers, conversation_id = await start_chat(http, fluxgate)
+    an_hour_ago = datetime.now(UTC) - timedelta(hours=1)
+    turn_id = await insert_running_turn(conversation_id, "old", started=an_hour_ago)
+
+    runtime = TurnRuntime(
+        build_catalog(), get_sessionmaker(), FakeEmbedder(), grounded_model().factory()
+    )
+    app = create_app(runtime=runtime)
+    async with app.router.lifespan_context(app):  # what uvicorn runs at startup
+        pass
+
+    assert (await load_turn(str(turn_id))).status == "interrupted"
 
 
 # --- Helpers ----------------------------------------------------------------------------------

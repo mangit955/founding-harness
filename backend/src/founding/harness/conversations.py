@@ -2,6 +2,7 @@
 
 A Turn is one user message and the Agent's reply. Its `client_message_id` is unique within the
 Conversation, so a client that resends the same message gets the stored reply, not a second Turn.
+Messages are always ordered by their Turn (oldest first), then the user's before the Agent's.
 """
 
 from datetime import datetime
@@ -12,9 +13,11 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    Select,
     String,
     Text,
     UniqueConstraint,
+    case,
     func,
     select,
     update,
@@ -38,7 +41,7 @@ class Conversation(IdMixin, TimestampMixin, Base):
     visitor_id: Mapped[str] = mapped_column(String(64))  # the token subject that owns it
 
 
-class Turn(IdMixin, Base):
+class Turn(IdMixin, TimestampMixin, Base):
     __tablename__ = "turns"
     __table_args__ = (UniqueConstraint("conversation_id", "client_message_id"),)
 
@@ -50,6 +53,7 @@ class Turn(IdMixin, Base):
     client_message_id: Mapped[str] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(String(16))  # running | completed | failed | interrupted
     model: Mapped[str] = mapped_column(String(200))
+    # created_at (from TimestampMixin) orders Turns; started_at moves if an interrupted Turn reruns.
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     latency_ms: Mapped[int | None] = mapped_column(Integer)
@@ -109,29 +113,40 @@ async def start_conversation(
 
 
 async def get_own_conversation(
-    session: AsyncSession, principal: Principal, conversation_id: UUID
+    session: AsyncSession, principal: Principal, conversation_id: UUID, lock: bool = False
 ) -> Conversation:
-    """The Conversation, if this Visitor owns it. Anything else looks like "not found"."""
-    conversation = await session.scalar(
-        select(Conversation).where(
-            Conversation.id == conversation_id,
-            Conversation.org_id == principal.org_id,
-            Conversation.agent_id == principal.agent_id,
-            Conversation.visitor_id == principal.subject,
-        )
+    """The Conversation, if this Visitor owns it. Anything else looks like "not found".
+
+    lock=True holds a row lock until the transaction ends, so requests for the same
+    Conversation take turns (one waits for the other) instead of racing.
+    """
+    query = select(Conversation).where(
+        Conversation.id == conversation_id,
+        Conversation.org_id == principal.org_id,
+        Conversation.agent_id == principal.agent_id,
+        Conversation.visitor_id == principal.subject,
     )
+    if lock:
+        query = query.with_for_update()
+    conversation = await session.scalar(query)
     if conversation is None:
         raise ConversationNotFound(str(conversation_id))
     return conversation
 
 
-async def list_messages(session: AsyncSession, conversation: Conversation) -> list[Message]:
-    rows = await session.scalars(
+def messages_in_order(conversation_id: UUID) -> Select[Message]:
+    """All Messages of a Conversation: by Turn, oldest first; in a Turn, the user's first."""
+    user_first = case((Message.role == "user", 0), else_=1)
+    return (
         select(Message)
-        .where(Message.conversation_id == conversation.id, Message.org_id == conversation.org_id)
-        .order_by(Message.created_at)
+        .join(Turn, Turn.id == Message.turn_id)
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Turn.created_at, user_first)
     )
-    return list(rows)
+
+
+async def list_messages(session: AsyncSession, conversation: Conversation) -> list[Message]:
+    return list(await session.scalars(messages_in_order(conversation.id)))
 
 
 async def mark_stale_turns_interrupted(session: AsyncSession, older_than_s: int) -> int:

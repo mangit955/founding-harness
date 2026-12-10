@@ -56,6 +56,7 @@ GROUNDED_ANSWERING = SkillSpec(
         "and cite their ids. If they don't answer the question, say you don't know."
     ),
     required_tools=("search_knowledge",),
+    requires_citations=True,
 )
 
 

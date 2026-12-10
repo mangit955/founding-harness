@@ -1,8 +1,8 @@
 """The Turn runtime: runs one user message through an Agent's Version and records the result.
 
 Steps (see docs/architecture.md, "Turn flow"):
-1. Start the Turn: check ownership and limits, handle a repeated client_message_id, store the
-   user message and a 'running' Turn.
+1. Start the Turn: check ownership; a repeated client_message_id gets the stored reply; check
+   the limits; store the user message and a 'running' Turn.
 2. Run the model with only the Version's Tools (behind the gate), the Execution Policy limits
    and a timeout. The reply is checked; a bad reply is retried, then replaced by a fallback.
 3. Finish the Turn: store the reply, tool calls and usage; mark it 'completed' or 'failed'.
@@ -26,7 +26,6 @@ from pydantic_ai.exceptions import (
 from pydantic_ai.models import Model
 from pydantic_ai.usage import RunUsage, UsageLimits
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from founding.core.identity import Principal
@@ -44,6 +43,7 @@ from founding.harness.conversations import (
     ToolCall,
     Turn,
     get_own_conversation,
+    messages_in_order,
 )
 from founding.harness.deps import KnowledgeSearch, TurnDeps
 from founding.harness.gate import build_toolset
@@ -55,11 +55,11 @@ ModelFactory = Callable[[str], Model]
 
 
 class TurnInProgress(Exception):
-    """The same client_message_id is being answered right now."""
+    """The same client_message_id is being answered right now. Retry shortly."""
 
 
 class TurnRejected(Exception):
-    """The message breaks the Execution Policy (too long, too many Turns)."""
+    """The message can't be accepted (too long, conversation full, id reused for other text)."""
 
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
@@ -76,10 +76,9 @@ class TurnResult:
 @dataclass
 class _StartedTurn:
     turn_id: UUID
-    conversation: Conversation
+    org_id: UUID
     config: AgentConfig
     history: list[tuple[Role, str]]
-    stored_result: TurnResult | None = None  # set when the Turn already finished earlier
 
 
 class TurnRuntime:
@@ -98,17 +97,19 @@ class TurnRuntime:
     async def run_turn(
         self, principal: Principal, conversation_id: UUID, client_message_id: str, text: str
     ) -> TurnResult:
-        started = await self._start(principal, conversation_id, client_message_id, text)
-        if started.stored_result is not None:
-            return started.stored_result
+        # A message we already answered: send the same reply again, don't run the model.
+        stored = await self._find_finished_turn(principal, conversation_id, client_message_id, text)
+        if stored is not None:
+            return stored
 
+        started = await self._start(principal, conversation_id, client_message_id, text)
         deps = TurnDeps(
             principal=principal,
-            org_id=started.conversation.org_id,
+            org_id=started.org_id,
             conversation_id=conversation_id,
             turn_id=started.turn_id,
             config=started.config,
-            search_knowledge=self._knowledge_search(started.conversation.org_id, started.config),
+            search_knowledge=self._knowledge_search(started.org_id, started.config),
         )
         clock = time.perf_counter()
         reply, usage, error_code = await self._run_model(deps, started.history, text)
@@ -120,71 +121,46 @@ class TurnRuntime:
 
     # Step 1 ---------------------------------------------------------------------------------
 
+    async def _find_finished_turn(
+        self, principal: Principal, conversation_id: UUID, client_message_id: str, text: str
+    ) -> TurnResult | None:
+        async with self.sessions() as session:
+            conversation = await get_own_conversation(session, principal, conversation_id)
+            turn = await _turn_by_client_id(session, conversation.id, client_message_id)
+            if turn is None or turn.status not in ("completed", "failed"):
+                return None
+            await _check_same_text(session, turn, text)
+            return await _stored_result(session, turn)
+
     async def _start(
         self, principal: Principal, conversation_id: UUID, client_message_id: str, text: str
     ) -> _StartedTurn:
+        """Store a 'running' Turn and the user's message, then return what the model needs."""
         async with self.sessions() as session:
-            conversation = await get_own_conversation(session, principal, conversation_id)
+            # The lock makes requests for this Conversation start one at a time. Without it, two
+            # copies of one message could both start a Turn, or both rerun an interrupted one.
+            conversation = await get_own_conversation(
+                session, principal, conversation_id, lock=True
+            )
             version = await session.get_one(AgentVersion, conversation.version_id)
             config = version.agent_config()
             policy = config.policy
 
-            existing = await session.scalar(
-                select(Turn).where(
-                    Turn.conversation_id == conversation.id,
-                    Turn.client_message_id == client_message_id,
-                )
-            )
-            if existing is not None and existing.status in ("completed", "failed"):
-                stored = await _stored_result(session, existing)
-                return _StartedTurn(existing.id, conversation, config, [], stored)
-            if existing is not None and existing.status == "running":
+            turn = await _turn_by_client_id(session, conversation.id, client_message_id)
+            if turn is not None and turn.status != "interrupted":
+                # 'running', or it finished while this request waited for the lock.
                 raise TurnInProgress(client_message_id)
-
-            if len(text) > policy.max_input_chars:
-                raise TurnRejected(
-                    "input_too_long",
-                    f"Messages are limited to {policy.max_input_chars} characters.",
-                )
-            turn_count = await session.scalar(
-                select(func.count()).where(Turn.conversation_id == conversation.id)
-            )
-            if existing is None and (turn_count or 0) >= policy.max_turns_per_conversation:
-                raise TurnRejected(
-                    "conversation_limit", "This conversation is full. Please start a new one."
-                )
-
-            if existing is not None:  # 'interrupted' by a crash: run it again
-                turn = existing
+            if turn is not None:
+                # Interrupted by a crash: run the same Turn again, for the same text.
+                await _check_same_text(session, turn, text)
                 turn.status = "running"
                 turn.started_at = datetime.now(UTC)
             else:
-                turn = Turn(
-                    org_id=conversation.org_id,
-                    conversation_id=conversation.id,
-                    version_id=version.id,
-                    client_message_id=client_message_id,
-                    status="running",
-                    model=config.model,
-                )
-                session.add(turn)
-                await session.flush()
-                session.add(
-                    Message(
-                        org_id=conversation.org_id,
-                        conversation_id=conversation.id,
-                        turn_id=turn.id,
-                        role="user",
-                        content=text,
-                    )
-                )
-            history = await _history(session, conversation, turn.id, policy.max_history_messages)
-            try:
-                await session.commit()
-            except IntegrityError as error:
-                # Another request with the same client_message_id won the race.
-                raise TurnInProgress(client_message_id) from error
-            return _StartedTurn(turn.id, conversation, config, history)
+                turn = await _new_turn(session, conversation, version, client_message_id, text)
+
+            history = await _history(session, conversation.id, turn.id, policy.max_history_messages)
+            await session.commit()
+            return _StartedTurn(turn.id, conversation.org_id, config, history)
 
     def _knowledge_search(self, org_id: UUID, config: AgentConfig) -> KnowledgeSearch:
         async def search(query: str) -> list[knowledge.RetrievedChunk]:
@@ -204,7 +180,9 @@ class TurnRuntime:
         """Returns (reply, usage, error_code). error_code is None when the Turn succeeded."""
         config = deps.config
         canary = f"CANARY-{secrets.token_hex(6)}"
-        citations_required = "grounded_answering" in config.skills
+        citations_required = any(
+            self.catalog.skills[skill].requires_citations for skill in config.skills
+        )
         try:
             agent = Agent(
                 self.model_factory(config.model),
@@ -313,23 +291,84 @@ def _error_code(error: Exception) -> str:
     return "internal_error"
 
 
+async def _turn_by_client_id(
+    session: AsyncSession, conversation_id: UUID, client_message_id: str
+) -> Turn | None:
+    return await session.scalar(
+        select(Turn).where(
+            Turn.conversation_id == conversation_id,
+            Turn.client_message_id == client_message_id,
+        )
+    )
+
+
+async def _check_same_text(session: AsyncSession, turn: Turn, text: str) -> None:
+    """A client_message_id names one message. Reusing it for different text is a client bug."""
+    stored_text = await session.scalar(
+        select(Message.content).where(Message.turn_id == turn.id, Message.role == "user")
+    )
+    if stored_text != text:
+        raise TurnRejected(
+            "message_id_reused", "This client_message_id was already used for another message."
+        )
+
+
+async def _new_turn(
+    session: AsyncSession,
+    conversation: Conversation,
+    version: AgentVersion,
+    client_message_id: str,
+    text: str,
+) -> Turn:
+    """Check the Execution Policy, then add a 'running' Turn and the user's message."""
+    policy = version.agent_config().policy
+    if len(text) > policy.max_input_chars:
+        raise TurnRejected(
+            "input_too_long", f"Messages are limited to {policy.max_input_chars} characters."
+        )
+    turn_count = await session.scalar(
+        select(func.count()).where(Turn.conversation_id == conversation.id)
+    )
+    if (turn_count or 0) >= policy.max_turns_per_conversation:
+        raise TurnRejected(
+            "conversation_limit", "This conversation is full. Please start a new one."
+        )
+
+    turn = Turn(
+        org_id=conversation.org_id,
+        conversation_id=conversation.id,
+        version_id=version.id,
+        client_message_id=client_message_id,
+        status="running",
+        model=version.agent_config().model,
+    )
+    session.add(turn)
+    await session.flush()  # gives the Turn its id
+    session.add(
+        Message(
+            org_id=conversation.org_id,
+            conversation_id=conversation.id,
+            turn_id=turn.id,
+            role="user",
+            content=text,
+        )
+    )
+    return turn
+
+
 async def _history(
-    session: AsyncSession, conversation: Conversation, current_turn_id: UUID, limit: int
+    session: AsyncSession, conversation_id: UUID, current_turn_id: UUID, limit: int
 ) -> list[tuple[Role, str]]:
-    """The last `limit` messages before this Turn, oldest first."""
+    """The last `limit` messages from Turns that came before this one, oldest first."""
     if limit == 0:
         return []
-    rows = await session.scalars(
-        select(Message)
-        .where(Message.conversation_id == conversation.id, Message.turn_id != current_turn_id)
-        .order_by(Message.created_at.desc())
-        .limit(limit)
-    )
+    current_created_at = select(Turn.created_at).where(Turn.id == current_turn_id).scalar_subquery()
+    earlier = messages_in_order(conversation_id).where(Turn.created_at < current_created_at)
+    rows = list(await session.scalars(earlier))[-limit:]
     history: list[tuple[Role, str]] = []
     for message in rows:
         role: Role = "user" if message.role == "user" else "assistant"
         history.append((role, message.content))
-    history.reverse()
     return history
 
 

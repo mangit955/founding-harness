@@ -1,5 +1,6 @@
 """Test doubles: a deterministic embedder and scripted models, so tests need no network or key."""
 
+import asyncio
 import hashlib
 import math
 import re
@@ -10,6 +11,7 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
+    RetryPromptPart,
     ToolCallPart,
     ToolReturnPart,
 )
@@ -42,14 +44,17 @@ ModelFunction = Callable[[list[ModelMessage], AgentInfo], ModelResponse]
 
 
 class ScriptedModel:
-    """Wraps a model function and counts how many times the model was called."""
+    """Wraps a model function, counts the calls, and can wait before answering (`delay`)."""
 
-    def __init__(self, function: ModelFunction) -> None:
+    def __init__(self, function: ModelFunction, delay: float = 0) -> None:
         self.calls = 0
+        self.delay = delay
         self._function = function
 
-    def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    async def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         self.calls += 1
+        if self.delay:
+            await asyncio.sleep(self.delay)  # long enough for a second request to arrive
         return self._function(messages, info)
 
     def factory(self) -> Callable[[str], Model]:
@@ -63,6 +68,17 @@ def tool_returns(messages: list[ModelMessage]) -> list[ToolReturnPart]:
         if isinstance(message, ModelRequest)
         for part in message.parts
         if isinstance(part, ToolReturnPart)
+    ]
+
+
+def retry_prompts(messages: list[ModelMessage]) -> list[RetryPromptPart]:
+    """What PydanticAI sent back to the model when a call or reply was rejected."""
+    return [
+        part
+        for message in messages
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, RetryPromptPart)
     ]
 
 

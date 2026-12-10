@@ -31,6 +31,7 @@ class SkillSpec:
     id: str
     guidance: str  # added to the instructions when an Agent uses this Skill
     required_tools: tuple[str, ...] = ()
+    requires_citations: bool = False  # replies marked "answered" must cite documents
 
 
 @dataclass(frozen=True)
