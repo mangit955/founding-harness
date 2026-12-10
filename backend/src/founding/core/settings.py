@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-DEV_VISITOR_SECRET = "dev-only-visitor-secret-change-me-0123456789"  # noqa: S105 (dev default)
+DEV_VISITOR_SECRET = "dev-only-visitor-secret-change-me-0123456789"  # noqa: S105
 
 
 class Settings(BaseSettings):

@@ -24,9 +24,7 @@ function trySaveSession(key: string, session: Session | null) {
   try {
     if (session) sessionStorage.setItem(key, JSON.stringify(session));
     else sessionStorage.removeItem(key);
-  } catch {
-    return;
-  }
+  } catch {}
 }
 
 async function newSession(org: string, agent: string): Promise<Session> {
@@ -101,7 +99,7 @@ export function useChat(org: string, agent: string) {
   const send = useCallback(async (text: string) => {
     const current = session.current;
     if (!current) return;
-    const clientMessageId = crypto.randomUUID();
+    const idSharedByAllRetries = crypto.randomUUID();
     setState((s) =>
       s.phase === "ready"
         ? { ...s, messages: [...s.messages, userMessage(text)], sending: true, error: null }
@@ -112,7 +110,7 @@ export function useChat(org: string, agent: string) {
 
     for (let attempt = 0; ; attempt++) {
       try {
-        const turn = await publicApi.send(current.token, current.conversationId, clientMessageId, text);
+        const turn = await publicApi.send(current.token, current.conversationId, idSharedByAllRetries, text);
         if (!stillCurrent()) return;
         setState((s) =>
           s.phase === "ready" ? { ...s, messages: [...s.messages, turn.reply], sending: false } : s,

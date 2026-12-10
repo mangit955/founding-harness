@@ -114,7 +114,7 @@ class TurnRuntime:
         async with self.sessions() as session:
             conversation = await get_own_conversation(session, principal, conversation_id)
             turn = await _turn_by_client_id(session, conversation.id, client_message_id)
-            status = finished_status(turn) if turn is not None else None
+            status = finished_status(turn)
             if turn is None or status is None:
                 return None
             await _check_same_text(session, turn, text)

@@ -8,7 +8,10 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
-TOOL_DIRECTIVE = re.compile(r"#\s*(type:\s*ignore|noqa|ruff:|fmt:|pragma:|mypy:)")
+TOOL_DIRECTIVE = re.compile(
+    r"(#\s*(type:\s*ignore(\[[\w, -]+\])?|noqa(:\s*[A-Z]+[0-9]+(,\s*[A-Z]+[0-9]+)*)?"
+    r"|pragma:\s*no\s+cover|fmt:\s*(off|on|skip))\s*)+"
+)
 DOCKER_PARSER_DIRECTIVE = re.compile(r"#\s*(syntax|escape|check)=")
 MAKO_EXPRESSION = re.compile(r"\$\{[^}]*\}")
 QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'")
@@ -31,7 +34,7 @@ def python_comments(source: str, *, allow_shebang: bool = True) -> list[int]:
         line = token.start[0]
         if allow_shebang and line == 1 and token.string.startswith("#!"):
             continue
-        if TOOL_DIRECTIVE.match(token.string):
+        if TOOL_DIRECTIVE.fullmatch(token.string):
             continue
         found.append(line)
     for node in ast.walk(ast.parse(source)):
@@ -52,6 +55,10 @@ def hash_comments(source: str, *, dockerfile: bool = False) -> list[int]:
         if HASH_COMMENT.search(QUOTED.sub("", line)):
             found.append(number)
     return found
+
+
+def is_checked(path: str) -> bool:
+    return path.endswith((".py", ".py.mako")) or HASH_COMMENT_FILES.search(path) is not None
 
 
 def comments_in(path: str, source: str) -> list[int]:
@@ -75,7 +82,7 @@ def checked_files() -> list[str]:
     return sorted(
         path.relative_to(REPO_ROOT).as_posix()
         for path in files
-        if not is_generated(path.relative_to(REPO_ROOT).parts[:-1])
+        if is_checked(path.name) and not is_generated(path.relative_to(REPO_ROOT).parts[:-1])
     )
 
 
@@ -109,6 +116,9 @@ def test_the_repo_has_no_comments_outside_docs() -> None:
         ('x = "# not a comment"\n', []),
         ("x = f(1)  # type: ignore[arg-type]\n", []),
         ("import os  # noqa: F401\n", []),
+        ("import os  # noqa: F401 because it registers tables\n", [1]),
+        ("x = f(1)  # type: ignore[arg-type] the stub is wrong\n", [1]),
+        ("x = f(1)  # type: ignore[arg-type]  # noqa: E501\n", []),
         ("#!/usr/bin/env python\nx = 1\n", []),
     ],
 )
@@ -133,3 +143,8 @@ def test_python_comments_are_found_and_tool_directives_are_kept(
 )
 def test_config_comments_are_found(path: str, source: str, lines: list[int]) -> None:
     assert comments_in(path, source) == lines
+
+
+@pytest.mark.parametrize("name", [".DS_Store", "logo.png", "uv.lock", "notes.md"])
+def test_files_without_a_comment_syntax_are_never_read(name: str) -> None:
+    assert not is_checked(name)

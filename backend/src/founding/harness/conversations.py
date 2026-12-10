@@ -95,7 +95,9 @@ class ToolCall(IdMixin, TimestampMixin, Base):
     latency_ms: Mapped[int] = mapped_column(Integer)
 
 
-def finished_status(turn: Turn) -> FinishedTurnStatus | None:
+def finished_status(turn: Turn | None) -> FinishedTurnStatus | None:
+    if turn is None:
+        return None
     match turn.status:
         case "completed" | "failed":
             return turn.status

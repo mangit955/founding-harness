@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { parseSync } from "rolldown/utils";
 
-const TOOL_DIRECTIVE = /^\s*@ts-expect-error\b|^\/\s*<reference\s/;
+const TOOL_DIRECTIVE = /^\s*@ts-expect-error\s*$|^\/\s*<reference\s[^>]*\/>\s*$/;
 const SCRIPT_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const MARKUP_COMMENT = /<!--/;
 
@@ -52,7 +52,7 @@ function trackedWebFiles() {
     encoding: "utf8",
   })
     .split("\n")
-    .filter((path) => path && path !== "package-lock.json");
+    .filter((path) => path && path !== "package-lock.json" && existsSync(path));
 }
 
 function selfTest() {
@@ -60,7 +60,8 @@ function selfTest() {
     ["a.ts", 'const a = "//x"; // why\n', [1]],
     ["a.ts", "/** doc */\nexport const a = 1;\n", [1]],
     ["a.tsx", "const v = <p>http://x {/* j */}</p>;\n", [1]],
-    ["a.ts", "// @ts-expect-error wrong on purpose\nconst a: number = 'x';\n", []],
+    ["a.ts", "// @ts-expect-error\nconst a: number = 'x';\n", []],
+    ["a.ts", "// @ts-expect-error because the types lag\nconst a: number = 'x';\n", [1]],
     ["a.ts", 'const re = /a\\/\\/b/; const s = `/* ${1} */`;\n', []],
     ["a.css", 'a { content: "/* no */"; }\n/* yes */\n', [2]],
     ["a.html", "<!-- note -->\n", [1]],
