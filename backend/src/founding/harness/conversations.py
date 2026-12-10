@@ -20,7 +20,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from founding.core.db import Base, NotFound, OrgScoped, TimestampMixin
+from founding.core.db import Base, NotFound, OrgScoped, TimestampMixin, get_in_org
 from founding.core.identity import AccessDenied, Principal
 from founding.harness.agents import Agent, AgentVersion
 from founding.harness.config import AgentConfig
@@ -173,9 +173,9 @@ async def conversation_config(
     session: AsyncSession, conversation: Conversation
 ) -> tuple[AgentConfig, AgentVersion | None]:
     if conversation.version_id is None:
-        agent = await session.get_one(Agent, conversation.agent_id)
+        agent = await get_in_org(session, Agent, conversation.org_id, conversation.agent_id)
         return AgentConfig.model_validate(agent.draft_config), None
-    version = await session.get_one(AgentVersion, conversation.version_id)
+    version = await get_in_org(session, AgentVersion, conversation.org_id, conversation.version_id)
     return version.agent_config(), version
 
 
