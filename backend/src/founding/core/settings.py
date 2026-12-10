@@ -46,11 +46,10 @@ class Settings(BaseSettings):
     visitor_token_ttl_minutes: int = 120
 
     @model_validator(mode="after")
-    def _no_dev_secrets_in_production(self) -> "Settings":
-        if self.environment == "production" and (
-            self.visitor_token_secret.get_secret_value() == DEV_VISITOR_SECRET
-        ):
-            raise ValueError("set VISITOR_TOKEN_SECRET before running in production")
+    def _no_placeholder_secrets_in_production(self) -> "Settings":
+        secret = self.visitor_token_secret.get_secret_value()
+        if self.environment == "production" and (len(secret) < 32 or "change-me" in secret):
+            raise ValueError("set VISITOR_TOKEN_SECRET to a long random value in production")
         return self
 
 
