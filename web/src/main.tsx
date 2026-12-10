@@ -33,7 +33,7 @@ createRoot(document.getElementById("root")!).render(
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/chat/:org/:agent" element={<ChatPage />} />
-        <Route path="/admin" element={<AdminPage />} />
+        <Route path="/admin/*" element={<AdminPage />} />
         <Route path="/admin/callback" element={<AdminCallback />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
