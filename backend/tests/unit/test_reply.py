@@ -4,13 +4,16 @@ INTENTS = ["pricing_question", "other"]
 CANARY = "CANARY-abc123"
 
 
-def check(reply: AgentReply, retrieved: set[str] | None = None) -> str | None:
+def check(
+    reply: AgentReply, retrieved: set[str] | None = None, searched: bool = True
+) -> str | None:
     return check_reply(
         reply,
         retrieved_refs=retrieved or {"docs/pricing.md#3"},
         intents=INTENTS,
         canary=CANARY,
         citations_required=True,
+        searched=searched,
     )
 
 
@@ -54,3 +57,10 @@ def test_leaking_the_canary_is_rejected() -> None:
 
 def test_small_talk_needs_no_citations() -> None:
     assert check(reply(citations=[], grounding=Grounding.NOT_APPLICABLE, intent="other")) is None
+
+
+def test_not_found_without_a_search_is_rejected() -> None:
+    not_found = reply(grounding=Grounding.NOT_FOUND, citations=[])
+    problem = check(not_found, searched=False)
+    assert problem is not None and "search_knowledge" in problem
+    assert check(not_found, searched=True) is None

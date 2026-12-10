@@ -155,8 +155,8 @@ LEAD_QUALIFICATION = SkillSpec(
         "not say anyone will contact them.\n"
         "Call save_lead only when the conversation state says consent was given; then confirm "
         "that a solutions engineer will be in touch. When consent was declined, never call "
-        "save_lead, never say anyone will contact them, do not ask again, and answer the "
-        "Visitor's latest message as support."
+        "save_lead, never say anyone will contact them, do not ask again, and keep helping exactly "
+        "as before: search the documents and answer the Visitor's latest message with citations."
     ),
     required_tools=("record_requirements", "save_lead"),
 )

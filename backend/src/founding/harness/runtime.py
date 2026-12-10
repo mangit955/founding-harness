@@ -199,6 +199,7 @@ class TurnRuntime:
                     intents=config.intents,
                     canary=canary,
                     citations_required=citations_required,
+                    searched=any(call.tool == "search_knowledge" for call in ctx.deps.tool_calls),
                 )
                 if problem is not None:
                     raise ModelRetry(problem)
