@@ -55,8 +55,9 @@ async def seed() -> None:
     if errors:
         raise SystemExit("invalid agent config: " + "; ".join(errors))
 
+    orgs = read_seed_orgs(content)
     async with get_sessionmaker()() as session:
-        for org_id, slug, name in read_seed_orgs(content):
+        for org_id, slug, name in orgs:
             try:
                 await get_or_create_org(session, slug, name, org_id)
             except OrgIdMismatch as error:
@@ -66,10 +67,9 @@ async def seed() -> None:
         await session.commit()
     await ingest("fluxgate", "fluxgate-docs", content / "fluxgate")
 
+    fluxgate_id = next(org_id for org_id, slug, _name in orgs if slug == "fluxgate")
     async with get_sessionmaker()() as session:
-        fluxgate = await find_org(session, "fluxgate")
-        assert fluxgate is not None
-        version = await upsert_live_agent(session, fluxgate.id, "sdr", config)
+        version = await upsert_live_agent(session, fluxgate_id, "sdr", config)
         await session.commit()
     print(f"fluxgate/sdr: live version {version.number}")
 

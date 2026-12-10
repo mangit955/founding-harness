@@ -134,18 +134,24 @@ async def get_own_conversation(
     session: AsyncSession, principal: Principal, conversation_id: UUID, lock: bool = False
 ) -> Conversation:
     query = select(Conversation).where(
-        Conversation.id == conversation_id, Conversation.org_id == principal.org_id
+        Conversation.id == conversation_id,
+        Conversation.org_id == principal.org_id,
+        Conversation.agent_id == principal.agent_id,
+        Conversation.visitor_id == principal.subject,
     )
     if lock:
         query = query.with_for_update()
     conversation = await session.scalar(query)
-    if conversation is None:
-        raise ConversationNotFound(str(conversation_id))
-    if conversation.agent_id != principal.agent_id:
+    if conversation is not None:
+        return conversation
+    owning_agent = await session.scalar(
+        select(Conversation.agent_id).where(
+            Conversation.id == conversation_id, Conversation.org_id == principal.org_id
+        )
+    )
+    if owning_agent is not None and owning_agent != principal.agent_id:
         raise AccessDenied("this Visitor token is for another Agent")
-    if conversation.visitor_id != principal.subject:
-        raise ConversationNotFound(str(conversation_id))
-    return conversation
+    raise ConversationNotFound(str(conversation_id))
 
 
 def messages_in_order(conversation_id: UUID) -> Select[Message]:

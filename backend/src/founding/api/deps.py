@@ -1,10 +1,13 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from founding.core.db import session_scope
 from founding.core.identity import (
+    AccessDenied,
     IdentityProviderUnavailable,
     InvalidToken,
     Permission,
@@ -47,13 +50,10 @@ def staff_principal(request: Request, credentials: BearerDep) -> Principal:
 StaffDep = Annotated[Principal, Depends(staff_principal)]
 
 
-def require(permission: Permission) -> Callable[[Principal], Principal]:
-    def check(principal: StaffDep) -> Principal:
+def require(permission: Permission) -> Callable[[Principal], Awaitable[Principal]]:
+    async def check(principal: StaffDep) -> Principal:
         if not principal.can(permission):
-            raise HTTPException(
-                status.HTTP_403_FORBIDDEN,
-                f"the {principal.kind} role lacks the {permission} permission",
-            )
+            raise AccessDenied(f"the {principal.kind} role lacks the {permission} permission")
         return principal
 
     return check
@@ -64,6 +64,7 @@ def turn_runtime(request: Request) -> TurnRuntime:
     return runtime
 
 
+SessionDep = Annotated[AsyncSession, Depends(session_scope)]
 VisitorDep = Annotated[Principal, Depends(visitor_principal)]
 ViewerDep = Annotated[Principal, Depends(require("view"))]
 KnowledgeIngesterDep = Annotated[Principal, Depends(require("ingest_knowledge"))]

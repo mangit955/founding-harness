@@ -1,13 +1,11 @@
 from datetime import datetime
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter
+from pydantic import BaseModel, ConfigDict, Field
 
-from founding.api.deps import KnowledgeIngesterDep, RuntimeDep, ViewerDep
-from founding.core.db import get_in_org, session_scope
+from founding.api.deps import KnowledgeIngesterDep, RuntimeDep, SessionDep, ViewerDep
+from founding.core.db import get_in_org
 from founding.core.identity import PERMISSIONS, Permission, PrincipalKind, get_org
 from founding.core.knowledge.models import KnowledgeSource
 from founding.core.knowledge.service import (
@@ -30,14 +28,17 @@ from founding.harness.conversations import (
 )
 
 router = APIRouter(prefix="/org", tags=["org"])
-SessionDep = Annotated[AsyncSession, Depends(session_scope)]
 
 MARKDOWN_PATH = r"^[A-Za-z0-9][A-Za-z0-9._-]*\.md$"
 MAX_DOCUMENT_CHARS = 200_000
 MAX_DOCUMENTS = 200
 
 
-class OrgOut(BaseModel):
+class FromRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class OrgOut(FromRow):
     id: UUID
     slug: str
     name: str
@@ -57,7 +58,7 @@ class AgentSummaryOut(BaseModel):
     live_version: int | None
 
 
-class VersionOut(BaseModel):
+class VersionOut(FromRow):
     number: int
     config_hash: str
     created_at: datetime
@@ -76,7 +77,7 @@ class KnowledgeSourceSummaryOut(BaseModel):
     document_count: int
 
 
-class DocumentOut(BaseModel):
+class DocumentOut(FromRow):
     path: str
     title: str
 
@@ -94,14 +95,14 @@ class DocumentsIn(BaseModel):
     documents: list[DocumentIn] = Field(min_length=1, max_length=MAX_DOCUMENTS)
 
 
-class ConversationSummaryOut(BaseModel):
+class ConversationSummaryOut(FromRow):
     id: UUID
     agent_id: UUID
     channel: Channel
     created_at: datetime
 
 
-class ConversationMessageOut(BaseModel):
+class ConversationMessageOut(FromRow):
     role: Role
     content: str
     citations: list[str]
@@ -109,7 +110,7 @@ class ConversationMessageOut(BaseModel):
     grounding: str | None
 
 
-class TurnOut(BaseModel):
+class TurnOut(FromRow):
     id: UUID
     status: TurnStatus
     model: str
@@ -129,7 +130,7 @@ async def me(principal: ViewerDep, session: SessionDep) -> MeOut:
     return MeOut(
         name=principal.name,
         kind=principal.kind,
-        org=OrgOut(id=org.id, slug=org.slug, name=org.name),
+        org=OrgOut.model_validate(org),
         permissions=sorted(PERMISSIONS[principal.kind]),
     )
 
@@ -154,10 +155,7 @@ async def get_agent(agent_id: UUID, principal: ViewerDep, session: SessionDep) -
         live_version=live,
         draft_revision=agent.draft_revision,
         draft_config=agent.draft_config,
-        versions=[
-            VersionOut(number=v.number, config_hash=v.config_hash, created_at=v.created_at)
-            for v in versions
-        ],
+        versions=[VersionOut.model_validate(v) for v in versions],
     )
 
 
@@ -184,7 +182,7 @@ async def get_knowledge_source(
         slug=source.slug,
         name=source.name,
         document_count=len(documents),
-        documents=[DocumentOut(path=doc.path, title=doc.title) for doc in documents],
+        documents=[DocumentOut.model_validate(doc) for doc in documents],
     )
 
 
@@ -209,9 +207,7 @@ async def get_conversations(
     principal: ViewerDep, session: SessionDep
 ) -> list[ConversationSummaryOut]:
     return [
-        ConversationSummaryOut(
-            id=c.id, agent_id=c.agent_id, channel=c.channel, created_at=c.created_at
-        )
+        ConversationSummaryOut.model_validate(c)
         for c in await list_conversations(session, principal.org_id)
     ]
 
@@ -223,30 +219,9 @@ async def get_conversation(
     conversation = await get_in_org(session, Conversation, principal.org_id, conversation_id)
     messages = await list_messages(session, conversation)
     turns = await list_turns(session, conversation)
+    summary = ConversationSummaryOut.model_validate(conversation)
     return ConversationOut(
-        id=conversation.id,
-        agent_id=conversation.agent_id,
-        channel=conversation.channel,
-        created_at=conversation.created_at,
-        messages=[
-            ConversationMessageOut(
-                role=m.role,
-                content=m.content,
-                citations=m.citations,
-                intent=m.intent,
-                grounding=m.grounding,
-            )
-            for m in messages
-        ],
-        turns=[
-            TurnOut(
-                id=t.id,
-                status=t.status,
-                model=t.model,
-                latency_ms=t.latency_ms,
-                tool_call_count=t.tool_call_count,
-                error_code=t.error_code,
-            )
-            for t in turns
-        ],
+        **summary.model_dump(),
+        messages=[ConversationMessageOut.model_validate(m) for m in messages],
+        turns=[TurnOut.model_validate(t) for t in turns],
     )

@@ -1,12 +1,10 @@
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from founding.api.deps import RuntimeDep, VisitorDep
-from founding.core.db import session_scope
+from founding.api.deps import RuntimeDep, SessionDep, VisitorDep
 from founding.core.identity import issue_visitor_token
 from founding.core.knowledge.service import CitedSource, describe_refs
 from founding.core.settings import get_settings
@@ -23,7 +21,6 @@ from founding.harness.reply import AgentReply
 from founding.harness.runtime import TurnInProgress, TurnRejected
 
 router = APIRouter(prefix="/public", tags=["public chat"])
-SessionDep = Annotated[AsyncSession, Depends(session_scope)]
 
 
 class VisitorTokenOut(BaseModel):
