@@ -22,6 +22,7 @@ log = get_logger(__name__)
 BUILDER_LIMITS = UsageLimits(request_limit=4, total_tokens_limit=80_000)
 BUILDER_TIMEOUT_S = 60
 BUILDER_RETRIES = 2
+BUILDER_MAX_OUTPUT_TOKENS = 4_000
 MAX_HISTORY = 12
 
 BuilderRole = Literal["admin", "builder"]
@@ -36,7 +37,13 @@ Admin reviews your operations and clicks Apply.
 Rules:
 - Propose the fewest operations that do what the Admin asked. Leave other fields alone unless \
 the config would be invalid without a change.
-- A skill needs every tool it lists. search_knowledge needs at least one knowledge source.
+- Every add_skill needs an add_tool for each id in that skill's required_tools, in the same \
+proposal, unless the Draft already has it. search_knowledge needs at least one knowledge source.
+- Each operation takes one kind of id: add_tool and remove_tool take a tool id, add_skill and \
+remove_skill a skill id, attach_knowledge and detach_knowledge a knowledge source slug, \
+set_model a model id, set_eval_dataset an eval dataset name.
+- An agent that answers from documents needs all three: add_tool search_knowledge, add_skill \
+grounded_answering and attach_knowledge with a knowledge source slug.
 - Use only ids from the Catalog. If the Admin wants something the Catalog does not offer, say \
 so in your reply and propose nothing for it.
 - set_instructions and set_intents replace the whole value. Write instructions to the agent in \
@@ -101,6 +108,19 @@ def catalog_view(studio: StudioCatalog) -> str:
     return json.dumps(view, indent=1)
 
 
+def valid_ids(studio: StudioCatalog) -> str:
+    catalog = studio.catalog
+    return json.dumps(
+        {
+            "tool": list(catalog.tools),
+            "skill": list(catalog.skills),
+            "knowledge source": list(studio.knowledge_sources),
+            "model": list(catalog.models),
+            "eval dataset": studio.eval_datasets,
+        }
+    )
+
+
 def builder_instructions(studio: StudioCatalog, draft: dict[str, object]) -> str:
     return (
         f"{BUILDER_RULES}\n\n<catalog>\n{catalog_view(studio)}\n</catalog>\n\n"
@@ -130,7 +150,10 @@ async def propose(
         try:
             revised["config"] = revise(studio, dict(draft), proposal.operations)
         except (ReleaseRefused, OperationRejected) as error:
-            raise ModelRetry(f"These operations give an invalid Draft: {error}") from error
+            raise ModelRetry(
+                f"These operations give an invalid Draft: {error}. Fix them and send the whole "
+                f"proposal again. Valid ids: {valid_ids(studio)}"
+            ) from error
         return proposal
 
     past: list[tuple[Role, str]] = [
@@ -144,7 +167,7 @@ async def propose(
                 message_history=history_messages(past),
                 usage_limits=BUILDER_LIMITS,
                 timeout=BUILDER_TIMEOUT_S,
-                model_settings={"temperature": 0.2},
+                model_settings={"temperature": 0.2, "max_tokens": BUILDER_MAX_OUTPUT_TOKENS},
             )
         except Exception as error:
             code = failure_code(error)
