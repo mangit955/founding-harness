@@ -23,7 +23,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from founding.core.db import Base, NotFound, OrgScoped, TimestampMixin, get_in_org
 from founding.core.identity import AccessDenied, Principal
 from founding.harness.agents import Agent, AgentVersion
-from founding.harness.config import AgentConfig
+from founding.harness.config import MAX_TURN_TIMEOUT_S, AgentConfig
 from founding.harness.context import ConsentStatus, Role
 from founding.harness.deps import ToolCallStatus
 from founding.harness.reply import AgentReply, Grounding
@@ -242,7 +242,15 @@ async def list_turns(session: AsyncSession, conversation: Conversation) -> list[
     )
 
 
-STALE_TURN_SECONDS = 300
+FINISH_GRACE_SECONDS = 30
+STALE_TURN_SECONDS = MAX_TURN_TIMEOUT_S + FINISH_GRACE_SECONDS
+
+
+def can_rerun(turn: Turn, turn_timeout_s: float, now: datetime) -> bool:
+    if turn.status == "interrupted":
+        return True
+    deadline = now - timedelta(seconds=turn_timeout_s + FINISH_GRACE_SECONDS)
+    return turn.status == "running" and turn.started_at < deadline
 
 
 async def mark_stale_turns_interrupted(

@@ -63,6 +63,15 @@ class Settings(BaseSettings):
     oidc_web_client_id: str = "founding-web"
 
     @property
+    def openrouter_key(self) -> str | None:
+        key = self.openrouter_api_key
+        return key.get_secret_value() if key is not None and key.get_secret_value() else None
+
+    @property
+    def inference_configured(self) -> bool:
+        return self.openrouter_key is not None
+
+    @property
     def tracing_configured(self) -> bool:
         secret = self.langfuse_secret_key
         return bool(self.langfuse_public_key and secret and secret.get_secret_value())

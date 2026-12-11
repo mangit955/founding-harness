@@ -20,7 +20,7 @@ from founding.apps.sdr.leads import (
 )
 from founding.core.db import get_sessionmaker
 from founding.core.inference import build_model
-from founding.core.jobs import JobQueue, ProcrastinateQueue, retry_stalled_jobs
+from founding.core.jobs import JobQueue, ProcrastinateQueue
 from founding.core.telemetry import get_logger, redact
 from founding.harness.conversations import Conversation, conversation_config, list_messages
 
@@ -137,18 +137,11 @@ async def summarize_lead(
     return "summarized"
 
 
-blueprint = Blueprint()
-
-
-@blueprint.task(name="summarize_lead", retry=RetryStrategy(max_attempts=5, exponential_wait=5))
 async def summarize_lead_job(org_id: str, lead_id: str) -> None:
     await summarize_lead(get_sessionmaker(), build_model, UUID(org_id), UUID(lead_id))
 
 
-@blueprint.periodic(cron="* * * * *")
-@blueprint.task(name="sweep", pass_context=True)
 async def sweep_job(context: JobContext, timestamp: int) -> None:
-    await retry_stalled_jobs(context.app)
     async with get_sessionmaker()() as session:
         pending = await unsummarized_leads(session, SWEEP_QUIET_FOR, SWEEP_GIVE_UP_AFTER)
     queue = ProcrastinateQueue(context.app)
@@ -156,3 +149,12 @@ async def sweep_job(context: JobContext, timestamp: int) -> None:
         await defer_summary(queue, org_id, lead_id)
     if pending:
         log.info("unsummarized_leads_requeued", count=len(pending))
+
+
+def sdr_blueprint() -> Blueprint:
+    blueprint = Blueprint()
+    blueprint.task(name="summarize_lead", retry=RetryStrategy(max_attempts=5, exponential_wait=5))(
+        summarize_lead_job
+    )
+    blueprint.periodic(cron="* * * * *")(blueprint.task(name="sweep", pass_context=True)(sweep_job))
+    return blueprint

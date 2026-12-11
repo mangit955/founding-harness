@@ -1,6 +1,6 @@
 from procrastinate import App
 
-from founding.apps.sdr.summary import blueprint as sdr_jobs
+from founding.apps.sdr.summary import sdr_blueprint
 from founding.apps.sdr.tools import register_sdr
 from founding.core.db import get_sessionmaker
 from founding.core.inference import build_model
@@ -11,7 +11,7 @@ from founding.core.storage import LocalBlobStore
 from founding.core.tracing import get_tracer
 from founding.harness.builtin import register_builtins
 from founding.harness.catalog import Catalog
-from founding.harness.evals.jobs import eval_blueprint
+from founding.harness.evals.jobs import RUN_TASK, eval_blueprint, fail_lost_run
 from founding.harness.evals.runner import EvalEnvironment
 
 
@@ -36,4 +36,7 @@ def eval_environment() -> EvalEnvironment:
 
 
 def build_jobs() -> App:
-    return build_job_app({"sdr": sdr_jobs, "evals": eval_blueprint(eval_environment)})
+    return build_job_app(
+        {"sdr": sdr_blueprint(), "evals": eval_blueprint(eval_environment)},
+        on_give_up={RUN_TASK: fail_lost_run(eval_environment)},
+    )

@@ -2,12 +2,22 @@ import { request } from "./http";
 import type { Consent, ConsentChoice, ConsentStatus, Turn } from "./public";
 
 export type StaffKind = "admin" | "analyst" | "service";
+export type PrincipalKind = StaffKind | "visitor";
+export type Permission =
+  | "view"
+  | "edit_agents"
+  | "release_agents"
+  | "ingest_knowledge"
+  | "run_evals"
+  | "handle_escalations";
+
+export type Org = { id: string; slug: string; name: string };
 
 export type Me = {
   name: string;
   kind: StaffKind;
-  org: { id: string; slug: string; name: string };
-  permissions: string[];
+  org: Org;
+  permissions: Permission[];
 };
 
 export type AgentSummary = { id: string; slug: string; name: string; live_version: number | null };
@@ -17,6 +27,23 @@ export type KnowledgeSourceSummary = {
   slug: string;
   name: string;
   document_count: number;
+};
+
+export type KnowledgeSource = KnowledgeSourceSummary & {
+  documents: { path: string; title: string }[];
+};
+
+export type IngestStats = { added: number; updated: number; unchanged: number; removed: number };
+
+export type DocumentUpload = { path: string; content: string };
+
+export type OrgSettings = {
+  org: Org;
+  integrations: { name: string; configured: boolean; detail: string }[];
+  models: { id: string; label: string }[];
+  tools: { id: string; side_effect: boolean; allowed_principals: PrincipalKind[] }[];
+  skills: { id: string; required_tools: string[] }[];
+  roles: Partial<Record<StaffKind, Permission[]>>;
 };
 
 export type ConversationSummary = {
@@ -101,6 +128,11 @@ export const orgApi = {
   agents: (token: string) => request<AgentSummary[]>("GET", "/org/agents", token),
   knowledgeSources: (token: string) =>
     request<KnowledgeSourceSummary[]>("GET", "/org/knowledge-sources", token),
+  knowledgeSource: (token: string, id: string) =>
+    request<KnowledgeSource>("GET", `/org/knowledge-sources/${enc(id)}`, token),
+  replaceDocuments: (token: string, id: string, documents: DocumentUpload[]) =>
+    request<IngestStats>("PUT", `/org/knowledge-sources/${enc(id)}/documents`, token, { documents }),
+  settings: (token: string) => request<OrgSettings>("GET", "/org/settings", token),
   conversations: (token: string) =>
     request<ConversationSummary[]>("GET", "/org/conversations", token),
   conversation: (token: string, id: string) =>

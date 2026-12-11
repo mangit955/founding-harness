@@ -42,6 +42,7 @@ from founding.harness.conversations import (
     Message,
     ToolCall,
     Turn,
+    can_rerun,
     conversation_config,
     finished_status,
     get_own_conversation,
@@ -169,12 +170,14 @@ class TurnRuntime:
             policy = config.policy
 
             turn = await _turn_by_client_id(session, conversation.id, client_message_id)
-            if turn is not None and turn.status != "interrupted":
-                raise TurnInProgress(client_message_id)
             if turn is not None:
+                now = await session.scalar(select(func.now()))
+                assert now is not None
+                if not can_rerun(turn, policy.turn_timeout_s, now):
+                    raise TurnInProgress(client_message_id)
                 await _check_same_text(session, turn, text)
                 turn.status = "running"
-                turn.started_at = datetime.now(UTC)
+                turn.started_at = now
             else:
                 turn = await _new_turn(
                     session, conversation, version, config, client_message_id, text

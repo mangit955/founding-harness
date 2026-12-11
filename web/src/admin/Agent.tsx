@@ -6,6 +6,7 @@ import {
   type EvalRun,
   type EvalRunDetail,
   type Monitoring,
+  type Permission,
   type ReleaseEntry,
   type VersionRow,
   releaseApi,
@@ -139,7 +140,7 @@ function Versions({ agent, onChange }: { agent: AgentDetail; onChange: () => voi
   const { token, me } = useAdminSession();
   const { error, busy, run } = useAction(onChange);
   const [shown, setShown] = useState<string | null>(null);
-  const can = (permission: string) => me.permissions.includes(permission);
+  const can = (permission: Permission) => me.permissions.includes(permission);
   const act = (version: VersionRow, action: "approve" | "publish" | "rollback") => {
     if (action === "approve") return run(() => releaseApi.approve(token, agent.id, version.number));
     const reason = window.prompt(`Reason for ${action === "publish" ? "publishing" : "rolling back to"} Version ${version.number}`) ?? "";

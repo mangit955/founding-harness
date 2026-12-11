@@ -4,7 +4,7 @@ import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic_ai.messages import (
     ModelMessage,
@@ -45,6 +45,10 @@ class FakeEmbedder:
             vector[bucket] += 1.0
         norm = math.sqrt(sum(v * v for v in vector)) or 1.0
         return [v / norm for v in vector]
+
+
+class ModelSource(Protocol):
+    def factory(self) -> Callable[[str], Model]: ...
 
 
 ModelFunction = Callable[[list[ModelMessage], AgentInfo], ModelResponse]

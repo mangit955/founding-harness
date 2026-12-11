@@ -7,9 +7,11 @@ import { AgentPage } from "./Agent";
 import { NewAgentPage } from "./Studio";
 import { ConversationDetailPage, ConversationList } from "./Conversations";
 import { EscalationsPage } from "./Escalations";
+import { KnowledgeList, KnowledgeSourcePage, KnowledgeSourceRows } from "./Knowledge";
+import { SettingsPage } from "./Settings";
 import { LeadDetailPage, LeadList } from "./Leads";
 import { type AdminSession, AdminSessionContext, useAdminSession } from "./session";
-import { Centered, Loading, Row, Section, failure, ms, useLoad } from "./ui";
+import { Centered, Loading, Row, Section, failure, label, ms, useLoad } from "./ui";
 
 type GateState =
   | { phase: "loading" }
@@ -82,6 +84,8 @@ const NAV = [
   { to: "/admin/conversations", label: "Conversations", end: false },
   { to: "/admin/leads", label: "Leads", end: false },
   { to: "/admin/escalations", label: "Escalations", end: false },
+  { to: "/admin/knowledge", label: "Knowledge", end: false },
+  { to: "/admin/settings", label: "Settings", end: false },
 ];
 
 function AdminShell() {
@@ -128,6 +132,9 @@ function AdminShell() {
           <Route path="leads" element={<LeadList />} />
           <Route path="leads/:id" element={<LeadDetailPage />} />
           <Route path="escalations" element={<EscalationsPage />} />
+          <Route path="knowledge" element={<KnowledgeList />} />
+          <Route path="knowledge/:id" element={<KnowledgeSourcePage />} />
+          <Route path="settings" element={<SettingsPage />} />
           <Route path="*" element={<p className="text-slate-600">Page not found.</p>} />
         </Routes>
       </main>
@@ -153,7 +160,7 @@ function Overview() {
       {([agents, sources, leads, escalations, monitoring]) => (
         <>
           <p className="text-sm text-slate-600">
-            You can: <span className="font-medium">{me.permissions.join(", ").replaceAll("_", " ")}</span>
+            You can: <span className="font-medium">{me.permissions.map(label).join(", ")}</span>
           </p>
           <div className="grid grid-cols-2 gap-4">
             <Metric label="Leads" value={leads.length} to="/admin/leads" />
@@ -189,13 +196,7 @@ function Overview() {
               );
             })}
           </Section>
-          <Section title="Knowledge Sources" empty={sources.length === 0}>
-            {sources.map((source) => (
-              <Row key={source.id} primary={source.name} secondary={source.slug}>
-                {source.document_count} documents
-              </Row>
-            ))}
-          </Section>
+          <KnowledgeSourceRows sources={sources} />
         </>
       )}
     </Loading>

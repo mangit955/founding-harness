@@ -377,7 +377,7 @@ async def _settle_version(session: AsyncSession, run: EvalRun) -> None:
         version.status = "passed"
 
 
-async def _abort(env: EvalEnvironment, run_id: UUID, error: BaseException) -> None:
+async def fail_run(env: EvalEnvironment, run_id: UUID, error: BaseException) -> None:
     async with env.sessions() as session:
         run = await session.get_one(EvalRun, run_id, with_for_update=True)
         run.status = "failed"
@@ -433,7 +433,7 @@ async def run_evaluation(
         finished = await _finish(env, run_id, dataset)
     except Exception as error:
         log.exception("eval_run_aborted", run_id=str(run_id))
-        await _abort(env, run_id, error)
+        await fail_run(env, run_id, error)
         raise
     log.info("eval_run_finished", run_id=str(run_id), status=finished.status)
     env.tracer.flush()
