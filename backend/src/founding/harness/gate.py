@@ -16,9 +16,13 @@ log = get_logger(__name__)
 NOT_RUN_LATENCY_MS = 0
 
 
+def not_enabled(tool_name: str) -> str:
+    return f"The tool '{tool_name}' is not enabled for this agent."
+
+
 def denial_reason(catalog: Catalog, tool_name: str, deps: TurnDeps) -> str | None:
     if tool_name not in deps.config.tools:
-        return f"The tool '{tool_name}' is not enabled for this agent."
+        return not_enabled(tool_name)
     spec = catalog.tools.get(tool_name)
     if spec is None:
         return f"The tool '{tool_name}' does not exist."
@@ -81,7 +85,7 @@ def deny_calls_outside_the_version(
             name = part.tool_name
             if name not in catalog.tools or name in deps.config.tools:
                 continue
-            reason = denial_reason(catalog, name, deps)
+            reason = not_enabled(name)
             _record(deps, name, part.args_as_dict(), "denied", reason, NOT_RUN_LATENCY_MS)
             log.warning("tool_denied", tool=name, reason=reason)
 

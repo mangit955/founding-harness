@@ -11,6 +11,7 @@ from founding.core.db import get_sessionmaker
 from founding.harness.consent import CONSENT_TEXT
 from founding.harness.context import CONSENT_EVENT, CONSENT_PROMPT
 from founding.harness.conversations import Conversation, ToolCall
+from tests.chat_helpers import load_tool_calls
 from tests.conftest import ChatClientFactory, SeededOrg, sdr_config, seed_org, start_chat
 from tests.fakes import RecordingQueue, ScriptedModel, user_prompts
 from tests.sdr_script import Step, consent, say, scripted
@@ -60,9 +61,7 @@ async def leads_of(org: SeededOrg) -> list[Lead]:
 
 
 async def calls_of(turn_id: str) -> list[tuple[str, str]]:
-    async with get_sessionmaker()() as session:
-        rows = await session.scalars(select(ToolCall).where(ToolCall.turn_id == UUID(turn_id)))
-        return [(row.tool, row.status) for row in rows]
+    return [(call.tool, call.status) for call in await load_tool_calls(turn_id)]
 
 
 async def conversation_row(conversation_id: str) -> Conversation:

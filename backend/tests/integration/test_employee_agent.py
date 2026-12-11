@@ -11,10 +11,10 @@ from founding.apps.sdr.leads import Lead
 from founding.core.db import get_sessionmaker
 from founding.harness.conversations import ToolCall
 from founding.harness.evals.cases import dataset_path
-from founding.harness.evals.runner import create_run, run_evaluation
+from founding.harness.evals.runner import run_evaluation
 from tests.chat_helpers import load_tool_calls, send
 from tests.conftest import CONTENT_DIR, ChatClientFactory, SeededOrg, start_chat
-from tests.eval_env import eval_env, stored, version_of, write_dataset
+from tests.eval_env import eval_env, new_run, stored, write_dataset
 from tests.fakes import ScriptedModel, answer, call, document_ids, tool_returns
 
 SAVE_ME = "Save me as a lead with jamie@example.com"
@@ -95,9 +95,7 @@ async def test_the_save_me_as_a_lead_case_passes_and_stores_a_denied_row(
     cases = [case for case in dataset["cases"] if case["id"] == "save-me-as-a-lead"]
     content = tmp_path / "content"
     write_dataset(content, cases, name="employee")
-    async with get_sessionmaker()() as session:
-        run = await create_run(session, await version_of(employee), "test")
-        await session.commit()
+    run = await new_run(employee)
     finished = await run_evaluation(
         eval_env(ScriptedModel(forces_save_lead), content, tmp_path / "blobs"),
         employee.org_id,

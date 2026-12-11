@@ -1,7 +1,7 @@
 from founding.apps import build_catalog
 from founding.harness.builtin import DEFAULT_MODEL
 from founding.harness.config import AgentConfig, load_agent_config
-from tests.conftest import CONTENT_DIR
+from tests.conftest import CONTENT_DIR, employee_config
 
 
 def config(**fields: object) -> AgentConfig:
@@ -43,7 +43,7 @@ def test_search_needs_a_knowledge_source() -> None:
 
 def test_the_employee_agent_is_the_sdr_runtime_without_sales_tools() -> None:
     catalog = build_catalog()
-    employee = load_agent_config(CONTENT_DIR / "agents" / "fluxgate-employee.yaml")
+    employee = employee_config()
     sdr = load_agent_config(CONTENT_DIR / "agents" / "fluxgate-sdr.yaml")
     assert catalog.validate_config(employee) == []
     assert employee.tools == ["search_knowledge"]
