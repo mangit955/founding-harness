@@ -7,6 +7,7 @@ from founding.core.jobs import JobQueue
 from founding.harness.evals.runner import EvalEnvironment, run_evaluation
 
 RUN_TASK = "evals:run"
+EVAL_ATTEMPTS = 3
 
 
 def run_lock(run_id: UUID) -> str:
@@ -22,7 +23,9 @@ async def defer_run(queue: JobQueue, org_id: UUID, run_id: UUID) -> None:
 def eval_blueprint(environment: Callable[[], EvalEnvironment]) -> Blueprint:
     blueprint = Blueprint()
 
-    @blueprint.task(name="run", retry=RetryStrategy(max_attempts=3, exponential_wait=10))
+    @blueprint.task(
+        name="run", retry=RetryStrategy(max_attempts=EVAL_ATTEMPTS, exponential_wait=10)
+    )
     async def run_job(org_id: str, run_id: str) -> None:
         await run_evaluation(environment(), UUID(org_id), UUID(run_id))
 

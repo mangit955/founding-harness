@@ -1,8 +1,9 @@
 from collections.abc import Mapping
 from typing import Any, Protocol
 
-from procrastinate import App, Blueprint, PsycopgConnector
+from procrastinate import App, Blueprint, PsycopgConnector, RetryStrategy
 from procrastinate.exceptions import AlreadyEnqueued
+from procrastinate.jobs import Job, Status
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,10 +47,24 @@ def build_job_app(blueprints: Mapping[str, Blueprint]) -> App:
 async def retry_stalled_jobs(app: App, stalled_after_s: float = STALLED_AFTER_SECONDS) -> int:
     stalled = list(await app.job_manager.get_stalled_jobs(seconds_since_heartbeat=stalled_after_s))
     for job in stalled:
-        await app.job_manager.retry_job(job)
+        if out_of_attempts(app, job):
+            await app.job_manager.finish_job(job, status=Status.FAILED, delete_job=False)
+            log.error("stalled_job_failed", task=job.task_name, attempts=job.attempts + 1)
+        else:
+            await app.job_manager.retry_job(job)
     if stalled:
         log.warning("stalled_jobs_retried", count=len(stalled))
     return len(stalled)
+
+
+def out_of_attempts(app: App, job: Job) -> bool:
+    task = app.tasks.get(job.task_name)
+    strategy = task.retry_strategy if task is not None else None
+    if strategy is None:
+        return True
+    if not isinstance(strategy, RetryStrategy):
+        return False
+    return strategy.max_attempts is not None and job.attempts + 1 >= strategy.max_attempts
 
 
 async def a_worker_is_alive(

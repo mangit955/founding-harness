@@ -1,22 +1,25 @@
 import json
-from datetime import UTC, datetime, timedelta
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import httpx2
+from procrastinate import App
+from procrastinate.jobs import Status
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo
 from sqlalchemy import text
 
 from founding.apps import build_catalog
+from founding.apps.sdr.summary import sdr_blueprint
 from founding.core.db import get_sessionmaker
 from founding.core.inference import PROVIDER_RETRIES, openrouter_model
 from founding.core.jobs import ProcrastinateQueue, build_job_app, retry_stalled_jobs
 from founding.harness.catalog import ToolSpec
-from founding.harness.evals.jobs import RUN_TASK, defer_run, eval_blueprint
+from founding.harness.evals.jobs import EVAL_ATTEMPTS, RUN_TASK, defer_run, eval_blueprint
 from founding.harness.evals.models import EvalResult, EvalRun
 from founding.harness.reply import FALLBACK_MESSAGE
 from tests.chat_helpers import load_tool_calls, send
@@ -28,6 +31,7 @@ from tests.integration.test_chat import insert_running_turn, load_turn
 
 REPLY = {"message": "Hello!", "grounding": "not_applicable", "intent": "other"}
 RETRY_NOW = {"retry-after-ms": "1"}
+SWEEP_TASK = "sdr:sweep"
 
 
 def completion() -> dict[str, Any]:
@@ -156,34 +160,63 @@ async def test_a_tool_that_raises_is_reported_to_the_model_and_the_turn_complete
     assert told == ["The tool 'lookup_order' failed. Do not retry it; continue without it."]
 
 
-async def test_a_worker_that_dies_mid_eval_has_its_job_requeued_and_the_run_resumes(
+async def test_a_worker_that_dies_mid_eval_has_its_job_requeued_by_the_sweep_and_resumes(
     fluxgate: SeededOrg, tmp_path: Path
 ) -> None:
-    content = tmp_path / "content"
-    write_eval_dataset(content, [PRICE_CASE, SCORED_CASE])
-    run = await new_run(fluxgate)
     model = pricing_model()
-    jobs = build_job_app(
-        {"evals": eval_blueprint(lambda: eval_env(model, content, tmp_path / "blobs"))}
-    )
+    run_id, jobs = await eval_jobs(fluxgate, tmp_path, model)
 
     async with jobs.open_async():
-        await defer_run(ProcrastinateQueue(jobs), fluxgate.org_id, run.id)
-        dead_worker = await jobs.job_manager.register_worker()
-        job = await jobs.job_manager.fetch_job(queues=None, worker_id=dead_worker)
-        assert job is not None and job.task_name == RUN_TASK
-        await store_first_case_and_die(fluxgate.org_id, run.id, dead_worker)
-
-        assert await retry_stalled_jobs(jobs) == 1
+        await start_eval_on_a_worker_that_dies(jobs, fluxgate.org_id, run_id)
+        await jobs.configure_task(SWEEP_TASK).defer_async(timestamp=0)
         await jobs.run_worker_async(wait=False, install_signal_handlers=False, listen_notify=False)
 
     assert set(model.prompts) == {"Can I see it in action?"}
     async with get_sessionmaker()() as session:
-        finished = await session.get_one(EvalRun, run.id)
+        finished = await session.get_one(EvalRun, run_id)
     assert (finished.status, finished.case_count) == ("passed", 2)
 
 
-async def store_first_case_and_die(org_id: UUID, run_id: UUID, worker_id: int) -> None:
+async def test_a_job_that_keeps_killing_its_worker_stops_at_its_attempt_limit(
+    fluxgate: SeededOrg, tmp_path: Path
+) -> None:
+    model = pricing_model()
+    run_id, jobs = await eval_jobs(fluxgate, tmp_path, model)
+
+    async with jobs.open_async():
+        job_id = await start_eval_on_a_worker_that_dies(
+            jobs, fluxgate.org_id, run_id, earlier_attempts=EVAL_ATTEMPTS - 1
+        )
+        assert await retry_stalled_jobs(jobs) == 1
+        await jobs.run_worker_async(wait=False, install_signal_handlers=False, listen_notify=False)
+        status = await jobs.job_manager.get_job_status_async(job_id)
+
+    assert status == Status.FAILED
+    assert model.prompts == []
+
+
+async def eval_jobs(org: SeededOrg, tmp_path: Path, model: ScriptedModel) -> tuple[UUID, App]:
+    content = tmp_path / "content"
+    write_eval_dataset(content, [PRICE_CASE, SCORED_CASE])
+    run = await new_run(org)
+    environment = eval_blueprint(lambda: eval_env(model, content, tmp_path / "blobs"))
+    return run.id, build_job_app({"sdr": sdr_blueprint(), "evals": environment})
+
+
+async def start_eval_on_a_worker_that_dies(
+    jobs: App, org_id: UUID, run_id: UUID, earlier_attempts: int = 0
+) -> int:
+    await defer_run(ProcrastinateQueue(jobs), org_id, run_id)
+    dead_worker = await jobs.job_manager.register_worker()
+    job = await jobs.job_manager.fetch_job(queues=None, worker_id=dead_worker)
+    assert job is not None and job.task_name == RUN_TASK and job.id is not None
+    await store_first_case_and_die(org_id, run_id, dead_worker, job.id, earlier_attempts)
+    return job.id
+
+
+async def store_first_case_and_die(
+    org_id: UUID, run_id: UUID, worker_id: int, job_id: int, earlier_attempts: int
+) -> None:
     async with get_sessionmaker()() as session:
         session.add(
             EvalResult(
@@ -205,6 +238,10 @@ async def store_first_case_and_die(org_id: UUID, run_id: UUID, worker_id: int) -
             ),
             {"worker": worker_id},
         )
+        await session.execute(
+            text("UPDATE procrastinate_jobs SET attempts = :attempts WHERE id = :job"),
+            {"attempts": earlier_attempts, "job": job_id},
+        )
         await session.commit()
 
 
@@ -224,13 +261,13 @@ async def test_a_turn_cut_off_by_an_api_restart_seconds_ago_is_rerun_on_resend(
     assert model.calls == 2
 
 
-async def test_a_turn_still_within_its_timeout_is_not_rerun(
+async def test_a_turn_just_past_its_timeout_but_within_the_grace_is_not_rerun(
     chat_client: ChatClientFactory, fluxgate: SeededOrg
 ) -> None:
     timeout_s = sdr_config().policy.turn_timeout_s
     async with chat_client(grounded_model()) as http:
         headers, conversation_id = await start_chat(http, fluxgate)
-        within = datetime.now(UTC) - timedelta(seconds=timeout_s - 5)
+        within = datetime.now(UTC) - timedelta(seconds=timeout_s + 1)
         await insert_running_turn(conversation_id, "busy", within)
         response = await send(http, headers, conversation_id, "How much is Growth?", "busy")
 

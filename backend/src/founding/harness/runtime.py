@@ -2,7 +2,7 @@ import secrets
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic_ai import Agent, ModelRetry, RunContext, capture_run_messages
@@ -25,7 +25,7 @@ from founding.core.telemetry import get_logger
 from founding.core.tracing import DisabledTracer, TraceContext, Tracer
 from founding.harness.agents import AgentVersion, config_hash
 from founding.harness.catalog import Catalog
-from founding.harness.config import AgentConfig, ExecutionPolicy
+from founding.harness.config import AgentConfig
 from founding.harness.context import (
     CONSENT_EVENT,
     CONSENT_PROMPT,
@@ -42,6 +42,7 @@ from founding.harness.conversations import (
     Message,
     ToolCall,
     Turn,
+    can_rerun,
     conversation_config,
     finished_status,
     get_own_conversation,
@@ -56,9 +57,6 @@ log = get_logger(__name__)
 
 ModelFactory = Callable[[str], Model]
 SearchWrapper = Callable[[KnowledgeSearch], KnowledgeSearch]
-
-
-FINISH_GRACE_SECONDS = 30
 
 
 class TurnInProgress(Exception):
@@ -172,14 +170,14 @@ class TurnRuntime:
             policy = config.policy
 
             turn = await _turn_by_client_id(session, conversation.id, client_message_id)
-            if turn is not None and turn.status == "running" and _abandoned(turn, policy):
-                turn.status = "interrupted"
-            if turn is not None and turn.status != "interrupted":
+            now = await session.scalar(select(func.now()))
+            assert now is not None
+            if turn is not None and not can_rerun(turn, policy.turn_timeout_s, now):
                 raise TurnInProgress(client_message_id)
             if turn is not None:
                 await _check_same_text(session, turn, text)
                 turn.status = "running"
-                turn.started_at = datetime.now(UTC)
+                turn.started_at = now
             else:
                 turn = await _new_turn(
                     session, conversation, version, config, client_message_id, text
@@ -309,11 +307,6 @@ class TurnRuntime:
                     )
                 )
             await session.commit()
-
-
-def _abandoned(turn: Turn, policy: ExecutionPolicy) -> bool:
-    deadline = timedelta(seconds=policy.turn_timeout_s + FINISH_GRACE_SECONDS)
-    return turn.started_at < datetime.now(UTC) - deadline
 
 
 def _trace_context(

@@ -137,16 +137,10 @@ async def summarize_lead(
     return "summarized"
 
 
-blueprint = Blueprint()
-
-
-@blueprint.task(name="summarize_lead", retry=RetryStrategy(max_attempts=5, exponential_wait=5))
 async def summarize_lead_job(org_id: str, lead_id: str) -> None:
     await summarize_lead(get_sessionmaker(), build_model, UUID(org_id), UUID(lead_id))
 
 
-@blueprint.periodic(cron="* * * * *")
-@blueprint.task(name="sweep", pass_context=True)
 async def sweep_job(context: JobContext, timestamp: int) -> None:
     await retry_stalled_jobs(context.app)
     async with get_sessionmaker()() as session:
@@ -156,3 +150,12 @@ async def sweep_job(context: JobContext, timestamp: int) -> None:
         await defer_summary(queue, org_id, lead_id)
     if pending:
         log.info("unsummarized_leads_requeued", count=len(pending))
+
+
+def sdr_blueprint() -> Blueprint:
+    blueprint = Blueprint()
+    blueprint.task(name="summarize_lead", retry=RetryStrategy(max_attempts=5, exponential_wait=5))(
+        summarize_lead_job
+    )
+    blueprint.periodic(cron="* * * * *")(blueprint.task(name="sweep", pass_context=True)(sweep_job))
+    return blueprint

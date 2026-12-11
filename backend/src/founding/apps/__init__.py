@@ -1,6 +1,6 @@
 from procrastinate import App
 
-from founding.apps.sdr.summary import blueprint as sdr_jobs
+from founding.apps.sdr.summary import sdr_blueprint
 from founding.apps.sdr.tools import register_sdr
 from founding.core.db import get_sessionmaker
 from founding.core.inference import build_model
@@ -36,4 +36,4 @@ def eval_environment() -> EvalEnvironment:
 
 
 def build_jobs() -> App:
-    return build_job_app({"sdr": sdr_jobs, "evals": eval_blueprint(eval_environment)})
+    return build_job_app({"sdr": sdr_blueprint(), "evals": eval_blueprint(eval_environment)})
