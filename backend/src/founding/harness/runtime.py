@@ -2,7 +2,7 @@ import secrets
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from pydantic_ai import Agent, ModelRetry, RunContext, capture_run_messages
@@ -25,7 +25,7 @@ from founding.core.telemetry import get_logger
 from founding.core.tracing import DisabledTracer, TraceContext, Tracer
 from founding.harness.agents import AgentVersion, config_hash
 from founding.harness.catalog import Catalog
-from founding.harness.config import AgentConfig
+from founding.harness.config import AgentConfig, ExecutionPolicy
 from founding.harness.context import (
     CONSENT_EVENT,
     CONSENT_PROMPT,
@@ -56,6 +56,9 @@ log = get_logger(__name__)
 
 ModelFactory = Callable[[str], Model]
 SearchWrapper = Callable[[KnowledgeSearch], KnowledgeSearch]
+
+
+FINISH_GRACE_SECONDS = 30
 
 
 class TurnInProgress(Exception):
@@ -169,6 +172,8 @@ class TurnRuntime:
             policy = config.policy
 
             turn = await _turn_by_client_id(session, conversation.id, client_message_id)
+            if turn is not None and turn.status == "running" and _abandoned(turn, policy):
+                turn.status = "interrupted"
             if turn is not None and turn.status != "interrupted":
                 raise TurnInProgress(client_message_id)
             if turn is not None:
@@ -304,6 +309,11 @@ class TurnRuntime:
                     )
                 )
             await session.commit()
+
+
+def _abandoned(turn: Turn, policy: ExecutionPolicy) -> bool:
+    deadline = timedelta(seconds=policy.turn_timeout_s + FINISH_GRACE_SECONDS)
+    return turn.started_at < datetime.now(UTC) - deadline
 
 
 def _trace_context(
