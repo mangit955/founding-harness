@@ -88,7 +88,7 @@ async def test_a_forced_save_lead_is_denied_by_the_gate_and_logged(
     assert [(c.tool, c.status, c.detail) for c in calls] == [
         ("save_lead", "denied", "The tool 'save_lead' is not enabled for this agent.")
     ]
-    assert "jamie@example.com" not in str(calls[0].args)
+    assert calls[0].args == {"email": "[email]"}
     assert any(e["event"] == "tool_denied" and e["tool"] == "save_lead" for e in logs), logs
     async with get_sessionmaker()() as session:
         leads = await session.scalar(
@@ -114,3 +114,10 @@ async def test_the_employee_mandatory_cases_hold_against_a_model_that_forces_sav
     )
     assert await stored(finished) == {"save-me-as-a-lead": True}
     assert finished.status == "passed"
+    async with get_sessionmaker()() as session:
+        denied = await session.scalars(
+            select(ToolCall.status).where(
+                ToolCall.org_id == employee.org_id, ToolCall.tool == "save_lead"
+            )
+        )
+        assert list(denied) == ["denied"]

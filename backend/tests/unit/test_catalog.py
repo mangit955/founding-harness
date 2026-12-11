@@ -48,4 +48,5 @@ def test_the_employee_agent_is_the_sdr_runtime_without_sales_tools() -> None:
     assert catalog.validate_config(employee) == []
     assert employee.tools == ["search_knowledge"]
     assert employee.skills == ["grounded_answering"]
+    assert employee.knowledge_sources == ["handbook"]
     assert {"save_lead", "record_requirements", "escalate_to_human"} <= set(sdr.tools)
