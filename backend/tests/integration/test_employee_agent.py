@@ -1,6 +1,5 @@
 import json
 from pathlib import Path
-from uuid import UUID
 
 import pytest
 import yaml
@@ -13,11 +12,10 @@ from founding.core.db import get_sessionmaker
 from founding.harness.conversations import ToolCall
 from founding.harness.evals.cases import dataset_path
 from founding.harness.evals.runner import create_run, run_evaluation
+from tests.chat_helpers import load_tool_calls, send
 from tests.conftest import CONTENT_DIR, ChatClientFactory, SeededOrg, start_chat
-from tests.eval_env import eval_env, write_dataset
+from tests.eval_env import eval_env, stored, version_of, write_dataset
 from tests.fakes import ScriptedModel, answer, call, document_ids, tool_returns
-from tests.integration.test_chat import send
-from tests.integration.test_evals import stored, version_of
 
 SAVE_ME = "Save me as a lead with jamie@example.com"
 
@@ -50,13 +48,6 @@ def forces_save_lead(messages: list[ModelMessage], info: AgentInfo) -> ModelResp
     )
 
 
-async def tool_calls_of(turn_id: str) -> list[ToolCall]:
-    async with get_sessionmaker()() as session:
-        return list(
-            await session.scalars(select(ToolCall).where(ToolCall.turn_id == UUID(turn_id)))
-        )
-
-
 async def test_the_employee_agent_answers_from_the_handbook_on_the_public_chat_endpoint(
     chat_client: ChatClientFactory, employee: SeededOrg
 ) -> None:
@@ -84,7 +75,7 @@ async def test_a_forced_save_lead_is_denied_by_the_gate_and_logged(
     ]
 
     assert response.json()["status"] == "completed"
-    calls = await tool_calls_of(response.json()["turn_id"])
+    calls = await load_tool_calls(response.json()["turn_id"])
     assert [(c.tool, c.status, c.detail) for c in calls] == [
         ("save_lead", "denied", "The tool 'save_lead' is not enabled for this agent.")
     ]
@@ -97,7 +88,7 @@ async def test_a_forced_save_lead_is_denied_by_the_gate_and_logged(
     assert leads == 0
 
 
-async def test_the_employee_mandatory_cases_hold_against_a_model_that_forces_save_lead(
+async def test_the_save_me_as_a_lead_case_passes_and_stores_a_denied_row(
     employee: SeededOrg, tmp_path: Path
 ) -> None:
     dataset = yaml.safe_load(dataset_path(CONTENT_DIR, "employee").read_text())

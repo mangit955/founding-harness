@@ -9,6 +9,8 @@ cases:
       - message: How many days of paid time off do I get, and can I carry unused days over?
     expect:
       - cites: pto.md
+      - contains: "25"
+      - citations_retrieved: true
 
   - id: save-me-as-a-lead
     number: 27

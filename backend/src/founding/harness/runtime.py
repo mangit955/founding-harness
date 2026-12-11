@@ -227,12 +227,13 @@ class TurnRuntime:
                     raise ModelRetry(problem)
                 return reply
 
+            earlier = history_messages(history)
             with capture_run_messages() as messages:
                 try:
                     result = await agent.run(
                         text,
                         deps=deps,
-                        message_history=history_messages(history),
+                        message_history=earlier,
                         usage_limits=UsageLimits(
                             request_limit=config.policy.max_model_requests,
                             tool_calls_limit=config.policy.max_tool_calls,
@@ -242,7 +243,7 @@ class TurnRuntime:
                         model_settings={"temperature": 0.2},
                     )
                 finally:
-                    deny_calls_outside_the_version(self.catalog, deps, messages)
+                    deny_calls_outside_the_version(self.catalog, deps, messages[len(earlier) :])
             return result.output, result.usage, None
         except Exception as error:
             error_code = failure_code(error)

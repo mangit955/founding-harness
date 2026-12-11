@@ -99,7 +99,13 @@ def employee_config() -> AgentConfig:
 
 @pytest.fixture
 async def employee(migrated_db: None, tmp_path: Path) -> SeededOrg:
-    return await seed_org(employee_config(), tmp_path, "employee", "handbook", "handbook")
+    return await seed_org(
+        employee_config(),
+        tmp_path,
+        agent_slug="employee",
+        source_slug="handbook",
+        content_folder="handbook",
+    )
 
 
 @pytest.fixture

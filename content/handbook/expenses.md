@@ -2,7 +2,7 @@
 
 ## What you can claim
 
-You can claim reasonable costs you pay for work: travel to customers or company events, meals while travelling, conference tickets your manager approved, and work books or courses up to $500 a year.
+You can claim reasonable costs you pay for work: travel to customers or company events, meals while travelling, and conference tickets your manager approved. Courses and certifications come from the learning budget described under Benefits.
 
 ## Limits
 

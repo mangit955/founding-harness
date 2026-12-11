@@ -66,10 +66,11 @@ SEED_AGENTS = [
 
 async def seed() -> None:
     content = get_settings().content_dir
+    catalog = build_catalog()
     configs = []
     for org_slug, agent_slug, filename in SEED_AGENTS:
         config = load_agent_config(content / "agents" / filename)
-        errors = build_catalog().validate_config(config)
+        errors = catalog.validate_config(config)
         if errors:
             raise SystemExit(f"invalid agent config {filename}: " + "; ".join(errors))
         configs.append((org_slug, agent_slug, config))
