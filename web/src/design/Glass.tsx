@@ -1,4 +1,4 @@
-import { type ButtonHTMLAttributes, type HTMLAttributes, type Ref, forwardRef } from "react";
+import { type ButtonHTMLAttributes, type HTMLAttributes, type Ref, forwardRef, useCallback } from "react";
 
 import { type GlassOptions, useGlass } from "./refraction";
 
@@ -6,13 +6,19 @@ type Tone = "clear" | "ink" | "t3";
 
 const TONE: Record<Tone, string> = { clear: "", ink: "glass-ink", t3: "glass-t3" };
 
-function mergeRefs<T>(...refs: (Ref<T> | undefined)[]) {
-  return (value: T | null) => {
-    for (const ref of refs) {
-      if (typeof ref === "function") ref(value);
-      else if (ref) (ref as { current: T | null }).current = value;
-    }
-  };
+function assign<T>(ref: Ref<T> | undefined, value: T | null) {
+  if (typeof ref === "function") ref(value);
+  else if (ref) (ref as { current: T | null }).current = value;
+}
+
+function useMergedRef<T>(outer: Ref<T> | undefined, inner: ((value: T | null) => void) | undefined) {
+  return useCallback(
+    (value: T | null) => {
+      assign(outer, value);
+      inner?.(value);
+    },
+    [outer, inner],
+  );
 }
 
 type GlassButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { tone?: Tone; glass?: GlassOptions };
@@ -22,9 +28,10 @@ export const GlassButton = forwardRef<HTMLButtonElement, GlassButtonProps>(funct
   ref,
 ) {
   const refract = useGlass<HTMLButtonElement>({ bend: 14, ...glass });
+  const merged = useMergedRef(ref, tone === "clear" ? refract : undefined);
   return (
     <button
-      ref={mergeRefs(ref, tone === "clear" ? refract : undefined)}
+      ref={merged}
       type={type}
       className={`glass press inline-flex h-10 items-center justify-center gap-2 rounded-full px-4 text-[13.5px] font-medium ${TONE[tone]} ${className}`}
       {...rest}
@@ -39,5 +46,6 @@ export const GlassSurface = forwardRef<HTMLDivElement, GlassPanelProps>(function
   ref,
 ) {
   const refract = useGlass<HTMLDivElement>(glass);
-  return <div ref={mergeRefs(ref, refract)} className={`glass ${frost ? "glass-frost" : ""} ${className}`} {...rest} />;
+  const merged = useMergedRef(ref, refract);
+  return <div ref={merged} className={`glass ${frost ? "glass-frost" : ""} ${className}`} {...rest} />;
 });

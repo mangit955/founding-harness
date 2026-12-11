@@ -4,6 +4,7 @@ import { useParams } from "react-router";
 import type { Citation, Consent, ConsentChoice, Message } from "../api/public";
 import { GlassButton, GlassSurface } from "../design/Glass";
 import { Reveal, useArrivalIndex } from "../design/Reveal";
+import { usePrefersReducedMotion } from "../design/motion";
 import { ArrowUp, Check, Mark, Plus } from "../design/icons";
 import { ConsentCard } from "./ConsentCard";
 import { useChat } from "./useChat";
@@ -63,10 +64,11 @@ type MessageListProps = {
 function MessageList({ messages, sending, consent, error, onDecide }: MessageListProps) {
   const end = useRef<HTMLDivElement>(null);
   const fresh = useArrivalIndex(messages.length);
+  const reduced = usePrefersReducedMotion();
 
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
-  }, [messages.length, sending, consent.status]);
+    end.current?.scrollIntoView({ block: "end", behavior: reduced ? "auto" : "smooth" });
+  }, [messages.length, sending, consent.status, reduced]);
 
   const consentAskedAt = messages.reduce((last, message, index) => (message.requests_consent ? index : last), -1);
 

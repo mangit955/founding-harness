@@ -15,7 +15,7 @@ import { GlassTabs } from "../design/Tabs";
 import { Back, Mark } from "../design/icons";
 import { Cells, mandatoryScore, useRunDetail } from "./EvalCells";
 import { useAdminSession } from "./session";
-import { BuilderColumn, JsonEditor, Panel, Playground, ProposalDiff, useBuilder } from "./Studio";
+import { type Builder, BuilderColumn, JsonEditor, Panel, Playground, ProposalDiff, useBuilder } from "./Studio";
 import { ErrorLine, Loading, ms, pct, useAction, useLoad, when } from "./ui";
 
 const POLL_MS = 2000;
@@ -98,7 +98,7 @@ function Studio({ data, tab, onTab, onChange }: { data: Loaded; tab: StudioTab; 
   const evaluate = useAction(onChange);
   const can = (permission: Permission) => me.permissions.includes(permission);
   const latest = newest(agent);
-  const tabs = can("edit_agents") ? TABS : TABS.filter((option) => option.value !== "build" && option.value !== "json");
+  const tabs = can("edit_agents") ? TABS : TABS.filter((option) => option.value !== "build");
 
   return (
     <Frame
@@ -132,20 +132,34 @@ function Studio({ data, tab, onTab, onChange }: { data: Loaded; tab: StudioTab; 
             <ErrorLine error={evaluate.error} />
           </div>
         )}
-        <div key={tab} className="rise h-full min-h-0">
-          {tab === "build" && (
+        {can("edit_agents") && (
+          <TabPanel shown={tab === "build"}>
             <div className="grid h-full min-h-0 grid-cols-[minmax(320px,400px)_minmax(0,1fr)_minmax(300px,380px)] gap-2">
               <BuilderColumn builder={builder} creating={false} />
               <ChangesColumn agent={agent} latest={latest} builder={builder} onChange={onChange} />
               <Playground agent={agent} />
             </div>
-          )}
-          {tab === "evaluate" && <Versions agent={agent} onChange={onChange} />}
-          {tab === "json" && <JsonEditor agent={agent} onSaved={onChange} />}
-          {tab === "releases" && <ReleasesView monitoring={monitoring} />}
-        </div>
+          </TabPanel>
+        )}
+        <TabPanel shown={tab === "evaluate"}>
+          <Versions agent={agent} onChange={onChange} />
+        </TabPanel>
+        <TabPanel shown={tab === "json"}>
+          <JsonEditor agent={agent} onSaved={onChange} readOnly={!can("edit_agents")} />
+        </TabPanel>
+        <TabPanel shown={tab === "releases"}>
+          <ReleasesView monitoring={monitoring} />
+        </TabPanel>
       </div>
     </Frame>
+  );
+}
+
+function TabPanel({ shown, children }: { shown: boolean; children: ReactNode }) {
+  return (
+    <div hidden={!shown} className={shown ? "rise h-full min-h-0" : ""}>
+      {children}
+    </div>
   );
 }
 
@@ -157,7 +171,7 @@ function ChangesColumn({
 }: {
   agent: AgentDetail;
   latest: VersionRow | null;
-  builder: ReturnType<typeof useBuilder>;
+  builder: Builder;
   onChange: () => void;
 }) {
   const { token, me } = useAdminSession();
@@ -170,6 +184,7 @@ function ChangesColumn({
       footer={
         canRelease && (
           <SlideToConfirm
+            key={agent.draft_revision}
             label={`Slide to submit Draft r${agent.draft_revision} as a Version`}
             workingLabel="Submitting…"
             doneLabel="Submitted · run evals, then approve"

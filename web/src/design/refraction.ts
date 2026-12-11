@@ -8,7 +8,7 @@ export type GlassOptions = { bend?: number; blur?: number; rim?: number };
 
 const DEFAULTS: Required<GlassOptions> = { bend: 32, blur: 2.5, rim: 18 };
 
-export const refractionSupported = () =>
+const refractionSupported = () =>
   typeof navigator !== "undefined" && /Chrome\/\d/.test(navigator.userAgent) && !/\bCriOS\//.test(navigator.userAgent);
 
 let defs: SVGSVGElement | null = null;
@@ -45,7 +45,7 @@ function edgeNormal(x: number, y: number, width: number, height: number, radius:
   return { depth: radius + nearest, nx, ny, outside: false };
 }
 
-export function displacementMap(width: number, height: number, radius: number, rim: number): string {
+function displacementMap(width: number, height: number, radius: number, rim: number): string {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;

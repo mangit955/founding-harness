@@ -72,7 +72,7 @@ function Dashboard({ data, onChange }: { data: Overview; onChange: () => void })
         <Stat
           label="Open escalations"
           value={<CountUp value={open.length} />}
-          note={oldest ? `Oldest waiting ${ago(oldest.created_at)}` : "Nothing waiting"}
+          note={oldest ? `In latest 100 · oldest waiting ${ago(oldest.created_at)}` : "None in latest 100"}
           alert={open.length > 0}
         />
         <Stat
@@ -198,14 +198,18 @@ function NeedsYou({ data, onChange }: { data: Overview; onChange: () => void }) 
   const resolve = async () => {
     setBusy(true);
     setError(null);
+    const resolved = new Set<string>();
     try {
-      for (const id of picked) await orgApi.resolveEscalation(token, id);
-      setPicked(new Set());
-      onChange();
+      for (const id of picked) {
+        await orgApi.resolveEscalation(token, id);
+        resolved.add(id);
+      }
     } catch {
-      setError("Some escalations could not be resolved. Reload and try again.");
+      setError("Some escalations could not be resolved. Try again.");
     } finally {
       setBusy(false);
+      setPicked((current) => new Set([...current].filter((id) => !resolved.has(id))));
+      onChange();
     }
   };
 

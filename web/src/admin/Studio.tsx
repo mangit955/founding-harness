@@ -295,7 +295,7 @@ export function ProposalDiff({ builder, creating }: { builder: Builder; creating
 
 const pretty = (config: AgentConfig) => JSON.stringify(config, null, 2);
 
-export function JsonEditor({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void }) {
+export function JsonEditor({ agent, onSaved, readOnly }: { agent: AgentDetail; onSaved: () => void; readOnly: boolean }) {
   const { token } = useAdminSession();
   const [text, setText] = useState(pretty(agent.draft_config));
   const { error, busy, run } = useAction(onSaved);
@@ -324,9 +324,13 @@ export function JsonEditor({ agent, onSaved }: { agent: AgentDetail; onSaved: ()
     <Panel
       title="Draft JSON"
       aside={
-        <GlassButton disabled={busy || text === saved} onClick={save} className="h-8 px-3 text-[12.5px]">
-          Save Draft
-        </GlassButton>
+        readOnly ? (
+          <span>Read only</span>
+        ) : (
+          <GlassButton disabled={busy || text === saved} onClick={save} className="h-8 px-3 text-[12.5px]">
+            Save Draft
+          </GlassButton>
+        )
       }
       className="h-full"
     >
@@ -336,6 +340,7 @@ export function JsonEditor({ agent, onSaved }: { agent: AgentDetail; onSaved: ()
           aria-label="Draft JSON"
           value={text}
           onChange={(event) => setText(event.target.value)}
+          readOnly={readOnly}
           spellCheck={false}
           className="min-h-[60vh] w-full flex-1 resize-none rounded-xl bg-white/[0.02] p-4 font-mono text-[12.5px] leading-6 text-mist shadow-[inset_0_0_0_0.5px_rgb(255_255_255/0.08)] outline-none focus:shadow-[inset_0_0_0_1px_var(--color-t3)]"
         />

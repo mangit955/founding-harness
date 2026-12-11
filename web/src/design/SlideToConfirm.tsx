@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, useCallback, useRef, useState } from "react";
 
 import { useGlass } from "./refraction";
 
@@ -24,7 +24,15 @@ export function SlideToConfirm({ label, workingLabel, doneLabel, disabled = fals
   const trackGlass = useGlass<HTMLDivElement>({ bend: 34, blur: 7, rim: 22 });
   const thumbGlass = useGlass<HTMLButtonElement>({ bend: 40, blur: 1, rim: 20 });
 
-  const travel = () => (track.current ? track.current.offsetWidth - THUMB - INSET * 2 : 0);
+  const attachTrack = useCallback(
+    (element: HTMLDivElement | null) => {
+      track.current = element;
+      trackGlass(element);
+    },
+    [trackGlass],
+  );
+
+  const travel = () => (track.current ? Math.max(0, track.current.offsetWidth - THUMB - INSET * 2) : 0);
 
   const confirm = async () => {
     setOffset(travel());
@@ -46,10 +54,10 @@ export function SlideToConfirm({ label, workingLabel, doneLabel, disabled = fals
     setOffset(Math.max(0, Math.min(travel(), event.clientX - start.current)));
   };
 
-  const up = () => {
+  const release = (commit: boolean) => {
     if (start.current === null) return;
     start.current = null;
-    if (offset >= travel() * COMMIT_AT) void confirm();
+    if (commit && travel() > 0 && offset >= travel() * COMMIT_AT) void confirm();
     else {
       setOffset(0);
       setPhase("idle");
@@ -68,10 +76,7 @@ export function SlideToConfirm({ label, workingLabel, doneLabel, disabled = fals
 
   return (
     <div
-      ref={(element) => {
-        track.current = element;
-        trackGlass(element);
-      }}
+      ref={attachTrack}
       className={`glass glass-frost relative flex h-14 items-center justify-center overflow-hidden rounded-full text-[14.5px] font-medium select-none ${
         phase === "done" ? "!bg-mint/12 text-mint-text" : "text-fog"
       } ${disabled ? "opacity-50" : ""}`}
@@ -86,10 +91,10 @@ export function SlideToConfirm({ label, workingLabel, doneLabel, disabled = fals
         disabled={disabled || phase === "working" || phase === "done"}
         onPointerDown={down}
         onPointerMove={move}
-        onPointerUp={up}
-        onPointerCancel={up}
+        onPointerUp={() => release(true)}
+        onPointerCancel={() => release(false)}
         onKeyDown={key}
-        className={`glass absolute top-1 left-1 grid size-12 cursor-grab place-items-center rounded-full !bg-white/85 active:cursor-grabbing ${
+        className={`glass absolute top-1 left-1 grid size-12 cursor-grab touch-none place-items-center rounded-full !bg-white/85 active:cursor-grabbing ${
           phase === "dragging" ? "" : "slide-x"
         }`}
         style={{ transform: `translateX(${offset}px)${phase === "dragging" ? " scale(1.1)" : ""}` }}
