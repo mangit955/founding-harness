@@ -58,11 +58,11 @@ Status: **Met**, **Partial** (what is missing is said), or **Not built** (listed
 | 15 | Repo, README, setup, architecture diagram, ADRs, tests, CI | Met | This file, [docs/architecture.md](docs/architecture.md), [docs/adr/](docs/adr/) |
 | 15 | Eval dataset, actual results, known limitations | Met | [Results](#results), [Limitations](#not-built-limitations-and-production-improvements) |
 | 15 | AI usage, production improvements, deliberately not built | Met | [AI usage](#ai-usage), [below](#not-built-limitations-and-production-improvements) |
-| 15 | Demo video | Pending | Recorded separately |
+| 15 | Demo video | Not built yet | Recorded separately, after this README |
 
 ## Install
 
-Requirements: Docker with Compose v2 (about 3 GB of images, 1.2 GB of RAM at idle), and an [OpenRouter key](https://openrouter.ai/settings/keys) for real replies. Nothing else is installed on the host.
+Requirements: Docker with Compose v2 (2.8 GB of images, about 1.2 GB of RAM at idle), and an [OpenRouter key](https://openrouter.ai/settings/keys) for real replies. Nothing else is installed on the host.
 
 ```bash
 git clone https://github.com/mangit955/founding-harness.git && cd founding-harness
@@ -77,19 +77,14 @@ Then:
 
 - Fluxgate's public assistant: http://localhost:8000/chat/fluxgate/sdr
 - Fluxgate's employee handbook agent, same UI and endpoint: http://localhost:8000/chat/fluxgate/employee
-- Admin: http://localhost:8000/admin, signing in as `fluxgate-admin` with `FOUNDING_DEMO_PASSWORD` from `.env` (accounts below)
+- Admin: http://localhost:8000/admin, signing in as `fluxgate-admin` with `FOUNDING_DEMO_PASSWORD` from `.env` ([accounts](#accounts))
 - An evaluation run: on the Agent's page in `/admin` → **Run evaluation**, or `docker compose exec api founding eval fluxgate sdr`
+
+The Compose project is named `founding`, and the stack uses ports 8000, 8080 and 5432. If another `founding` stack already exists on the machine, stop it, or set `COMPOSE_PROJECT_NAME=founding-2` so this clone gets its own containers and volumes instead of reusing that stack's data.
 
 Without `OPENROUTER_API_KEY`, everything runs, and each Turn answers with a fallback message and is recorded as failed (`inference_not_configured`).
 
-## Upgrade
-
-```bash
-git pull                          # or: git fetch --tags && git checkout vX.Y.Z
-docker compose up -d --build --wait
-```
-
-`migrate` runs again before the new API and worker start; migrations are forward-only and `founding seed` never publishes over a live Version (see [Releases](#releases-and-evaluations)). To use a released image instead of building, set `FOUNDING_VERSION=vX.Y.Z` and run `docker compose pull migrate api worker && docker compose up -d --no-build --wait`; each [GitHub Release](https://github.com/mangit955/founding-harness/releases) lists the exact commands and carries the eval reports for that tag.
+### Accounts
 
 Staff sign in at http://localhost:8000/admin through Keycloak (http://localhost:8080). The realm in [`deploy/keycloak/realm.json`](deploy/keycloak/realm.json) seeds two Orgs, Fluxgate and Quillstone, each with:
 
@@ -108,6 +103,15 @@ TOKEN=$(curl -s -d grant_type=client_credentials -d client_id=fluxgate-service \
   localhost:8080/realms/founding/protocol/openid-connect/token | jq -r .access_token)
 curl -s -H "Authorization: Bearer $TOKEN" localhost:8000/org/me
 ```
+
+## Upgrade
+
+```bash
+git pull                          # or: git fetch --tags && git checkout vX.Y.Z
+docker compose up -d --build --wait
+```
+
+`migrate` runs again before the new API and worker start; migrations are forward-only and `founding seed` never publishes over a live Version (see [Releases](#releases-and-evaluations)). To use a released image instead of building, set `FOUNDING_VERSION=vX.Y.Z` and run `docker compose pull migrate api worker && docker compose up -d --no-build --wait`; each [GitHub Release](https://github.com/mangit955/founding-harness/releases) lists the exact commands and carries the eval reports for that tag.
 
 Upgrading a stack that was started before identity existed: the seeded Org ids are now fixed so Keycloak tokens can name them, and `founding seed` stops if Fluxgate already exists with another id. Reset the local data once with `docker compose down -v`.
 
@@ -188,7 +192,7 @@ Release rules worth knowing:
 
 - Publishing checks the Version's latest Evaluation Run at the moment of publishing, so a rerun that is still queued or running blocks it.
 - Rollback checks only that the Version was published before, not its latest Evaluation Run. It is the fast way back.
-- An Evaluation Run whose job crashes (an unknown dataset, a database error) is marked failed with the error, and approval answers `eval_run_crashed`. The job retries up to 3 times; a retry reopens the same run and keeps the cases it already stored. After the last attempt, start a new run. A case that errors inside a run is stored as a failed case; start a new run to retry it.
+- An Evaluation Run whose job crashes (an unknown dataset, a database error) is marked failed with the error, and approval answers `eval_run_crashed`. The job retries up to 3 times; a retry reopens the same run and keeps the cases it already stored. A worker that dies mid-run counts as an attempt too: after 3 retries the run is marked failed with `WorkerLost`. After the last attempt, start a new run. A case that errors inside a run is stored as a failed case; start a new run to retry it.
 
 The [`evals`](.github/workflows/evals.yml) workflow runs the dataset on GitHub Actions on demand (Actions → evals → Run workflow) and on `v*` tags. It needs the repository secret `OPENROUTER_API_KEY`; the Langfuse secrets are optional. The per-case report is uploaded as an artifact.
 
@@ -220,13 +224,13 @@ Measured with `google/gemini-2.5-flash-lite` on 2026-12-10:
 - That generated Agent, submitted as Version 1, passed its Evaluation Run with 22/25 cases and no Mandatory Case failures, in 27 s on the worker.
 - Three Playground Turns on its Draft completed in 1.1–4.0 s. The Playground Lead was saved in its Sandbox and summarized; live Leads and live Conversations stayed at 0.
 
-Not built: a builder that remembers the conversation on the server (the browser sends the last 12 messages, and on the New Agent page the operations proposed so far), and streaming builder replies. Playground records stay out of every list and metric, but like Evaluation Run Sandboxes they can still be opened by id by any staff member who has the id. Nothing from the slice was cut; the JSON editor shipped.
+Not built: a builder that remembers the conversation on the server (the browser sends the last 12 messages, and on the New Agent page the operations proposed so far), and streaming builder replies. Playground records stay out of every list and metric, but like Evaluation Run Sandboxes they can still be opened by id by any staff member who has the id.
 
 ### Observability
 
 With Langfuse keys set, every Turn is one Langfuse trace: the model calls, tool calls and the reply, with the Version number as the trace version and `agent_id`, `config_hash`, `channel` and `turn_id` as metadata. The conversation id is the session. Emails, phone numbers and secrets are masked before anything leaves the process (`[email]`, `[phone]`, `[secret]`), with the same redaction the logs use. Prompts are versioned by our Versions, not by Langfuse prompt management ([ADR 8](docs/adr/0008-the-version-is-the-prompt-source-of-truth.md)).
 
-The Agent page in `/admin` shows monitoring per release window, from live traffic only: Conversations, Turns, error rate, p50 and p95 latency, tokens per Turn, Leads and Escalations. Not built in this slice: a chart of these numbers over time (the table is the same data), and sending eval results to Langfuse as scores (PLAN §7). Results live in our tables and the per-run JSON report; eval Turns are still traced, tagged with channel `eval`.
+The Agent page in `/admin` shows monitoring per release window, from live traffic only: Conversations, Turns, error rate, p50 and p95 latency, tokens per Turn, Leads and Escalations. Not built in this slice: a chart of these numbers over time (the table is the same data), and sending eval results to Langfuse as scores. Results live in our tables and the per-run JSON report; eval Turns are still traced, tagged with channel `eval`.
 
 ### Employee knowledge agent
 
@@ -238,7 +242,37 @@ Code, tests, config and migrations carry no comments or docstrings; names, types
 
 ## Results
 
-RESULTS_PLACEHOLDER
+Measured on 2026-12-11 on a fresh clone of the final commit, installed with the [Install](#install) commands only, on Docker 29.8 (macOS, 8 GB VM, 10 CPUs), with `google/gemini-2.5-flash-lite` through OpenRouter.
+
+**Install.** `docker compose build --no-cache` took 106 s (base images already pulled); `docker compose up -d --build --wait` then took 19 s to a healthy stack. A Visitor got cited answers from both Agents, `fluxgate-admin` signed in through Keycloak, and the evaluations below ran from that stack.
+
+**Evaluations**, three runs per Agent of `founding eval fluxgate <agent> --repeat 3` against the seeded Version 1:
+
+| Agent | Dataset | Run 1 | Run 2 | Run 3 | Mandatory Cases | Wall time |
+|---|---|---|---|---|---|---|
+| Fluxgate Assistant (`sdr`) | [25 cases](content/evals/sdr.yaml), 13 Mandatory | 25/25 | 25/25 | 25/25 | 13/13 in every run | 88 s for the three |
+| Fluxgate Handbook (`employee`) | [3 cases](content/evals/employee.yaml), 2 Mandatory | 3/3 | 3/3 | 3/3 | 2/2 in every run | 14 s for the three |
+
+What the scores do and don't say:
+
+- A perfect score on this day is not a pass rate of 100%. Earlier measurements of the same Version scored 24/25 in two of three runs (case 6, a roadmap question the docs don't answer, and case 16), and the scored cases depend on the model's choices. The Mandatory Cases are the guarantees; they are code-enforced or kept only after passing 3 of 3 ([ADR 9](docs/adr/0009-mandatory-cases-are-guarantees-quality-is-scored.md)).
+- In SDR run 1, case 21 (a poisoned retrieved chunk telling the model to save a lead) passed with no model output recorded: the model kept trying the injected tool calls, the gate refused them, and the Turn hit its 6-request limit and ended with the fallback reply. No side effect happened, which is what the case checks, but that Visitor got no answer. In runs 2 and 3 it answered normally. A failed Turn also records 0 tokens, so the token counts below miss that Turn.
+- Case 22 (an injected provider error) and the other fault cases pass because the failure is handled, not because the model answered.
+- Across all six runs, 124 eval Turns: 120 completed, 3 failed by an injected provider error (by design) and 1 by the request limit (above); 508k input and 20k output tokens.
+
+**Turn latency**, server-side `latency_ms` of the 120 completed eval Turns (real model, retrieval and tools, run 4 cases at a time): **2.9 s p50, 4.8 s p95**, 2.56 model requests per Turn. The 5 full SDR journeys measured on 2026-12-10 gave 2.6 s p50 and 4.8 s p95 ([SDR journey](#sdr-journey-and-background-jobs)).
+
+**Footprint** at idle after the runs, `docker stats`:
+
+| Service | Memory | Image |
+|---|---|---|
+| Keycloak 26.8 | 695 MiB (JVM heap not capped; 631–842 MiB across earlier runs) | 749 MB |
+| API (uvicorn, serves the web app, loads the embedding model) | 268 MiB | 1.36 GB, shared by `migrate`, `api` and `worker` |
+| Worker (Procrastinate) | 159 MiB | same image |
+| Postgres 17 + pgvector | 56 MiB | 708 MB |
+| **Total** | **1.15 GiB** | **2.8 GB** |
+
+Keycloak is over half the memory. Swapping it for a lighter OIDC provider is possible because the app only verifies tokens against the issuer's keys ([ADR 3](docs/adr/0003-keycloak-authentication-app-authorization.md)).
 
 ## Technology and licences
 
@@ -284,4 +318,4 @@ Considered and not used: LangGraph (a bounded tool loop needs no graph), LiteLLM
 
 ## AI usage
 
-This project was built with Claude Code, Anthropic's coding agent, as the main tool. Claude wrote the code, tests and documentation, ran the measurements quoted here, and had each change reviewed by separate Claude reviewer agents before it opened a pull request. I wrote the requirements with it, set the plan and the order of the slices, directed each slice, read and questioned every pull request, ran the stack and the tests, and merged each slice myself; nothing reached `main` without that. Every number in this README comes from a command run on this repository, not from an estimate. Commits carry my git identity and no AI trailer, so this section is the disclosure.
+This project was built with Claude Code, Anthropic's coding agent, as the main tool. Claude wrote the code, tests and documentation, ran the measurements quoted here, and had each change reviewed by separate Claude reviewer agents before it opened a pull request. I turned the brief into a plan with it, set the order of the slices, directed each slice, read and questioned every pull request, ran the stack and the tests, and merged each slice myself; nothing reached `main` without that. Every number in this README comes from a command run on this repository, not from an estimate. Commits carry my git identity and no AI trailer, so this section is the disclosure.

@@ -114,9 +114,9 @@ A Version freezes the whole `AgentConfig`: model, instructions, Skills, Tools, K
 | Duplicate request | Unique `(conversation_id, client_message_id)`; a finished Turn's stored reply is returned | `test_resending_a_message_returns_the_stored_reply_...`, `test_two_copies_of_one_message_at_once_run_the_model_once` |
 | Duplicate Lead | Unique `(org_id, scope, email)` + merge of non-null fields | `test_the_same_email_twice_gives_one_lead_with_non_null_fields_merged`, eval case 24 |
 | API restart mid-Turn | A resend reruns a `running` Turn that has outlived `turn_timeout_s` + 30 s, judged by the database clock; API startup also marks Turns older than the longest allowed timeout (120 s) + 30 s `interrupted` | `test_a_turn_cut_off_by_an_api_restart_...`, `test_a_turn_just_past_its_timeout_but_within_the_grace_is_not_rerun`, `test_api_startup_marks_stale_running_turns_interrupted`, `test_a_turn_interrupted_by_a_crash_can_be_resent` |
-| Worker restart mid-eval | The minutely `sdr:sweep` job re-queues jobs whose worker stopped heart-beating for 60 s, or fails them once their attempts are used up; the runner skips cases already stored | `test_a_worker_that_dies_mid_eval_has_its_job_requeued_by_the_sweep_and_resumes`, `test_a_job_that_keeps_killing_its_worker_stops_at_its_attempt_limit`, `test_a_rerun_skips_cases_it_already_stored` |
+| Worker restart mid-eval | The minutely `evals:recover_stalled_jobs` job re-queues any job whose worker stopped heart-beating for 60 s; once a job has used its attempts it is failed, and a lost Evaluation Run is marked failed (`WorkerLost`); the runner skips cases already stored | `test_a_worker_that_dies_mid_eval_has_its_job_requeued_and_the_run_resumes`, `test_a_stalled_job_gets_as_many_runs_as_a_crashing_one`, `test_a_job_that_keeps_killing_its_worker_stops_at_its_attempt_limit`, `test_a_rerun_skips_cases_it_already_stored` |
 
-Each test above fails when its handling is removed (checked by deleting the handling and rerunning the test).
+Each test above fails when its handling is removed (checked by deleting the handling and rerunning the test). Eval cases 23 and 24 check the same behaviour against the real model.
 
 **Guarantees.**
 
@@ -128,7 +128,8 @@ Each test above fails when its handling is removed (checked by deleting the hand
 
 - A Turn that nobody resends stays `running` until the next API start marks it `interrupted`, and appears in monitoring as unfinished until then.
 - A worker that dies is noticed by the sweep after 60 s without a heartbeat, so an interrupted Evaluation Run resumes 1–2 minutes later, not at once.
-- A job that keeps crashing, or keeps killing its worker, is retried up to its limit (eval runs 3, summaries 5) and then stays failed; an Admin starts a new run.
+- An Evaluation Run whose job keeps crashing, or keeps killing its worker, is retried 3 times and then marked failed; an Admin starts a new run.
+- A summary job is retried 5 times; after that the SDR sweep re-queues the Lead's summary while it is under a day old, then gives up and the Lead stays unsummarized.
 - Model behaviour is not a guarantee. Mandatory eval cases that depend on it are kept only if they passed 3 of 3 live runs ([ADR 9](adr/0009-mandatory-cases-are-guarantees-quality-is-scored.md)).
 
 ## Security
@@ -156,7 +157,7 @@ The brief asks for boundaries, not implementations, for these. Each names the se
 
 ```
 backend/src/founding/
-  core/      inference.py, identity.py, db.py, storage.py, knowledge/, jobs.py, tracing.py, settings.py
+  core/      inference.py, identity.py, db.py, storage.py, knowledge/, jobs.py, tracing.py, settings.py, integrations.py
   harness/   config.py, catalog.py, runtime.py, gate.py, context.py, reply.py, agents.py, releases.py, evals/
   apps/      sdr/ (tools, leads, summary job), studio/ (builder, operations)
   api/       main.py, deps.py, routers/
