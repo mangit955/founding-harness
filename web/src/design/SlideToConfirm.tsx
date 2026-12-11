@@ -88,6 +88,7 @@ export function SlideToConfirm({ label, workingLabel, doneLabel, disabled = fals
         onPointerMove={move}
         onPointerUp={() => release(true)}
         onPointerCancel={() => release(false)}
+        onLostPointerCapture={() => release(false)}
         onKeyDown={key}
         className={`glass absolute top-1 left-1 grid size-12 cursor-grab touch-none place-items-center rounded-full bg-white/85 active:cursor-grabbing ${
           phase === "dragging" ? "" : "slide-x"
