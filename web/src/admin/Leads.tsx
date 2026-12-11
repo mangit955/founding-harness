@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router";
 
 import { orgApi } from "../api/org";
 import { useAdminSession } from "./session";
-import { Field, Loading, Row, Section, label, useLoad, when } from "./ui";
+import { Field, label, link, Loading, PageTitle, Row, Section, useLoad, when } from "./ui";
 
 export function LeadList() {
   const { token } = useAdminSession();
@@ -11,11 +11,13 @@ export function LeadList() {
   return (
     <Loading state={state}>
       {(leads) => (
-        <Section title="Leads" empty={leads.length === 0}>
+        <>
+        <PageTitle>Leads</PageTitle>
+        <Section title="Latest 100 with consent" empty={leads.length === 0}>
           {leads.map((lead) => (
             <Row
               key={lead.id}
-              primary={<Link className="text-indigo-700 underline" to={lead.id}>{lead.email}</Link>}
+              primary={<Link className={link} to={lead.id}>{lead.email}</Link>}
               secondary={[lead.name, lead.company].filter(Boolean).join(" · ")}
             >
               {label(lead.next_action) ?? "summary pending"}
@@ -23,6 +25,7 @@ export function LeadList() {
             </Row>
           ))}
         </Section>
+        </>
       )}
     </Loading>
   );
@@ -36,11 +39,11 @@ export function LeadDetailPage() {
     <Loading state={state}>
       {(lead) => (
         <div className="flex flex-col gap-6">
-          <Link to=".." relative="path" className="text-sm text-indigo-700 underline">
+          <Link to=".." relative="path" className="text-sm text-ink-3 hover:text-ink">
             ← Leads
           </Link>
-          <section className="rounded-lg border border-slate-200 bg-white">
-            <h2 className="border-b border-slate-200 px-4 py-2 text-sm font-semibold">{lead.email}</h2>
+          <section className="rise">
+            <h2 className="mb-1.5 border-b border-line pb-2 text-[15px] font-semibold tracking-[-0.01em]">{lead.email}</h2>
             <dl>
               <Field label="Name" value={lead.name} />
               <Field label="Email" value={lead.email} />
@@ -60,7 +63,7 @@ export function LeadDetailPage() {
                 label="Conversation"
                 value={
                   lead.conversation_id && (
-                    <Link className="text-indigo-700 underline" to={`/admin/conversations/${lead.conversation_id}`}>
+                    <Link className={link} to={`/admin/conversations/${lead.conversation_id}`}>
                       {lead.conversation_id.slice(0, 8)}
                     </Link>
                   )

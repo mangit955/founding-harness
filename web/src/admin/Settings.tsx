@@ -2,7 +2,7 @@ import { useCallback } from "react";
 
 import { orgApi } from "../api/org";
 import { useAdminSession } from "./session";
-import { Field, Loading, Row, Section, label, useLoad } from "./ui";
+import { Field, label, Loading, PageTitle, Row, Section, useLoad } from "./ui";
 
 export function SettingsPage() {
   const { token } = useAdminSession();
@@ -11,8 +11,9 @@ export function SettingsPage() {
     <Loading state={state}>
       {(settings) => (
         <>
-          <section className="rounded-lg border border-slate-200 bg-white">
-            <h2 className="border-b border-slate-200 px-4 py-2 text-sm font-semibold">Org</h2>
+          <PageTitle>Settings</PageTitle>
+          <section className="rise">
+            <h2 className="mb-1.5 border-b border-line pb-2 text-[15px] font-semibold tracking-[-0.01em]">Org</h2>
             <dl>
               <Field label="Name" value={settings.org.name} />
               <Field label="Slug" value={settings.org.slug} />
