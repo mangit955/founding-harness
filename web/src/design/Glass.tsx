@@ -6,12 +6,14 @@ type Tone = "clear" | "ink" | "t3";
 
 const TONE: Record<Tone, string> = { clear: "", ink: "glass-ink", t3: "glass-t3" };
 
+export const glassButton = "glass press inline-flex h-10 items-center justify-center gap-2 rounded-full px-4 text-[13.5px] font-medium";
+
 function assign<T>(ref: Ref<T> | undefined, value: T | null) {
   if (typeof ref === "function") ref(value);
   else if (ref) (ref as { current: T | null }).current = value;
 }
 
-function useMergedRef<T>(outer: Ref<T> | undefined, inner: ((value: T | null) => void) | undefined) {
+export function useMergedRef<T>(outer: Ref<T> | undefined, inner: ((value: T | null) => void) | undefined) {
   return useCallback(
     (value: T | null) => {
       assign(outer, value);
@@ -33,19 +35,19 @@ export const GlassButton = forwardRef<HTMLButtonElement, GlassButtonProps>(funct
     <button
       ref={merged}
       type={type}
-      className={`glass press inline-flex h-10 items-center justify-center gap-2 rounded-full px-4 text-[13.5px] font-medium ${TONE[tone]} ${className}`}
+      className={`${glassButton} ${TONE[tone]} ${className}`}
       {...rest}
     />
   );
 });
 
-type GlassPanelProps = HTMLAttributes<HTMLDivElement> & { glass?: GlassOptions; frost?: boolean };
+type GlassPanelProps = HTMLAttributes<HTMLDivElement> & { glass?: GlassOptions };
 
 export const GlassSurface = forwardRef<HTMLDivElement, GlassPanelProps>(function GlassSurface(
-  { glass, frost = true, className = "", ...rest },
+  { glass, className = "", ...rest },
   ref,
 ) {
   const refract = useGlass<HTMLDivElement>(glass);
   const merged = useMergedRef(ref, refract);
-  return <div ref={merged} className={`glass ${frost ? "glass-frost" : ""} ${className}`} {...rest} />;
+  return <div ref={merged} className={`glass glass-frost ${className}`} {...rest} />;
 });

@@ -13,7 +13,7 @@ import { GlassButton } from "../design/Glass";
 import { SlideToConfirm } from "../design/SlideToConfirm";
 import { GlassTabs } from "../design/Tabs";
 import { Back, Mark } from "../design/icons";
-import { Cells, mandatoryScore, useRunDetail } from "./EvalCells";
+import { Cells, isPending, mandatoryScore, useRunDetail } from "./EvalCells";
 import { useAdminSession } from "./session";
 import { type Builder, BuilderColumn, JsonEditor, Panel, Playground, ProposalDiff, useBuilder } from "./Studio";
 import { ErrorLine, Loading, ms, pct, useAction, useLoad, when } from "./ui";
@@ -54,7 +54,6 @@ function Frame({ title, chip, center, actions, children }: { title: string; chip
   );
 }
 
-const isPending = (run: EvalRun | null) => run !== null && (run.status === "queued" || run.status === "running");
 
 type Loaded = { agent: AgentDetail; monitoring: Monitoring };
 

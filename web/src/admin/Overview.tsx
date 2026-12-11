@@ -13,7 +13,7 @@ import { CountUp } from "../design/CountUp";
 import { GlassButton, GlassSurface } from "../design/Glass";
 import { GlassTabs } from "../design/Tabs";
 import { Check } from "../design/icons";
-import { RunCells } from "./EvalCells";
+import { RunCells, isPending } from "./EvalCells";
 import { useAdminSession } from "./session";
 import { Loading, PageTitle, ago, label, ms, pct, useLoad, when } from "./ui";
 
@@ -343,7 +343,7 @@ function ReleaseChart({ view }: { view: AgentView }) {
           {shown && (
             <GlassSurface
               glass={{ bend: 30, blur: 9, rim: 14 }}
-              className="!absolute top-1 left-1/2 z-10 -translate-x-1/2 rounded-xl !bg-[#fafaf9]/80 px-3 py-2 text-xs leading-normal whitespace-nowrap"
+              className="absolute top-1 left-1/2 z-10 -translate-x-1/2 rounded-xl bg-[#fafaf9]/80 px-3 py-2 text-xs leading-normal whitespace-nowrap"
             >
               <b className="font-semibold">
                 {shown.release.action === "publish" ? "Published" : "Rolled back to"} v{shown.release.version}
@@ -380,7 +380,7 @@ function LatestEvaluation({ agent }: { agent: AgentDetail }) {
       </div>
       {!run ? (
         <p className="text-sm text-ink-3">{live ? "The live Version has no Evaluation Run yet." : "No live Version."}</p>
-      ) : run.status === "queued" || run.status === "running" ? (
+      ) : isPending(run) ? (
         <p className="text-sm text-ink-3">
           <span className="shimmer">Evaluation {run.status}…</span>
         </p>

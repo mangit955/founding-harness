@@ -56,89 +56,86 @@ html {
   font-feature-settings: "tnum";
 }
 
-.glass {
-  isolation: isolate;
-  -webkit-backdrop-filter: blur(var(--glass-blur, 10px)) saturate(1.6);
-  backdrop-filter: blur(var(--glass-blur, 10px)) saturate(1.6);
-  background: rgb(255 255 255 / 0.34);
-  box-shadow:
-    inset 0 0 0 0.5px rgb(255 255 255 / 0.7),
-    0 0 0 0.5px rgb(0 0 0 / 0.09),
-    0 1px 1px rgb(0 0 0 / 0.04),
-    0 12px 32px -12px rgb(0 0 0 / 0.22);
-  transition:
-    transform 0.45s var(--ease-spring),
-    box-shadow 0.3s var(--ease-soft),
-    background-color 0.3s var(--ease-soft);
-}
-
 @layer components {
   .glass {
     position: relative;
+    isolation: isolate;
+    -webkit-backdrop-filter: blur(10px) saturate(1.6);
+    backdrop-filter: blur(10px) saturate(1.6);
+    background: rgb(255 255 255 / 0.34);
+    box-shadow:
+      inset 0 0 0 0.5px rgb(255 255 255 / 0.7),
+      0 0 0 0.5px rgb(0 0 0 / 0.09),
+      0 1px 1px rgb(0 0 0 / 0.04),
+      0 12px 32px -12px rgb(0 0 0 / 0.22);
+    transition:
+      transform 0.45s var(--ease-spring),
+      box-shadow 0.3s var(--ease-soft),
+      background-color 0.3s var(--ease-soft);
   }
-}
 
-.glass::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: 2;
-  box-shadow:
-    inset 0 1.5px 1px -0.5px rgb(255 255 255 / 1),
-    inset 0 -1px 1px -0.5px rgb(255 255 255 / 0.75),
-    inset 1.5px 0 1px -1px rgb(255 255 255 / 0.6),
-    inset -1.5px 0 1px -1px rgb(255 255 255 / 0.6);
-}
+  .glass::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: 2;
+    box-shadow:
+      inset 0 1.5px 1px -0.5px rgb(255 255 255 / 1),
+      inset 0 -1px 1px -0.5px rgb(255 255 255 / 0.75),
+      inset 1.5px 0 1px -1px rgb(255 255 255 / 0.6),
+      inset -1.5px 0 1px -1px rgb(255 255 255 / 0.6);
+  }
 
-.glass-frost {
-  background: rgb(250 250 249 / 0.7);
-}
+  .glass-frost {
+    background: rgb(250 250 249 / 0.7);
+  }
 
-.dark .glass {
-  background: rgb(17 17 17 / 0.42);
-  box-shadow:
-    inset 0 0 0 0.5px rgb(255 255 255 / 0.08),
-    0 0 0 0.5px rgb(0 0 0 / 0.6),
-    0 14px 36px -12px rgb(0 0 0 / 0.7);
-}
+  .dark .glass {
+    background: rgb(17 17 17 / 0.42);
+    box-shadow:
+      inset 0 0 0 0.5px rgb(255 255 255 / 0.08),
+      0 0 0 0.5px rgb(0 0 0 / 0.6),
+      0 14px 36px -12px rgb(0 0 0 / 0.7);
+  }
 
-.dark .glass::after {
-  box-shadow:
-    inset 0 1px 0.5px -0.2px rgb(255 255 255 / 0.34),
-    inset 0 -1px 0.5px -0.2px rgb(255 255 255 / 0.08),
-    inset 1px 0 0.5px -0.5px rgb(255 255 255 / 0.12),
-    inset -1px 0 0.5px -0.5px rgb(255 255 255 / 0.12);
-}
+  .dark .glass::after {
+    box-shadow:
+      inset 0 1px 0.5px -0.2px rgb(255 255 255 / 0.34),
+      inset 0 -1px 0.5px -0.2px rgb(255 255 255 / 0.08),
+      inset 1px 0 0.5px -0.5px rgb(255 255 255 / 0.12),
+      inset -1px 0 0.5px -0.5px rgb(255 255 255 / 0.12);
+  }
 
-.dark .glass-frost {
-  background: rgb(17 17 17 / 0.66);
-}
+  .dark .glass-frost {
+    background: rgb(17 17 17 / 0.66);
+  }
 
-.glass-ink {
-  background: var(--color-ink);
-  color: #fff;
-  box-shadow:
-    0 0 0 0.5px rgb(0 0 0 / 0.4),
-    0 1px 1px rgb(0 0 0 / 0.1),
-    0 10px 24px -10px rgb(0 0 0 / 0.45);
-}
+  .glass-ink {
+    background: var(--color-ink);
+    color: #fff;
+    box-shadow:
+      0 0 0 0.5px rgb(0 0 0 / 0.4),
+      0 1px 1px rgb(0 0 0 / 0.1),
+      0 10px 24px -10px rgb(0 0 0 / 0.45);
+  }
 
-.glass-ink::after,
-.dark .glass-t3::after {
-  box-shadow:
-    inset 0 1px 0.5px -0.2px rgb(255 255 255 / 0.45),
-    inset 0 -1px 0.5px -0.2px rgb(255 255 255 / 0.12);
-}
+  .glass-ink::after,
+  .dark .glass-t3::after {
+    box-shadow:
+      inset 0 1px 0.5px -0.2px rgb(255 255 255 / 0.45),
+      inset 0 -1px 0.5px -0.2px rgb(255 255 255 / 0.12);
+  }
 
-.dark .glass-ink,
-.dark .glass-t3 {
-  background: var(--color-t3);
-  color: #fff;
-  box-shadow:
-    0 0 0 0.5px rgb(0 0 0 / 0.6),
-    0 10px 28px -10px rgb(52 107 241 / 0.6);
+  .dark .glass-ink,
+  .dark .glass-t3 {
+    background: var(--color-t3);
+    color: #fff;
+    box-shadow:
+      0 0 0 0.5px rgb(0 0 0 / 0.6),
+      0 10px 28px -10px rgb(52 107 241 / 0.6);
+  }
 }
 
 .press:not(:disabled):hover {

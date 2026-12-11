@@ -1,5 +1,6 @@
-import { type KeyboardEvent, type PointerEvent, useCallback, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
 
+import { useMergedRef } from "./Glass";
 import { useGlass } from "./refraction";
 
 type Phase = "idle" | "dragging" | "working" | "done";
@@ -24,13 +25,7 @@ export function SlideToConfirm({ label, workingLabel, doneLabel, disabled = fals
   const trackGlass = useGlass<HTMLDivElement>({ bend: 34, blur: 7, rim: 22 });
   const thumbGlass = useGlass<HTMLButtonElement>({ bend: 40, blur: 1, rim: 20 });
 
-  const attachTrack = useCallback(
-    (element: HTMLDivElement | null) => {
-      track.current = element;
-      trackGlass(element);
-    },
-    [trackGlass],
-  );
+  const attachTrack = useMergedRef(track, trackGlass);
 
   const travel = () => (track.current ? Math.max(0, track.current.offsetWidth - THUMB - INSET * 2) : 0);
 
@@ -78,7 +73,7 @@ export function SlideToConfirm({ label, workingLabel, doneLabel, disabled = fals
     <div
       ref={attachTrack}
       className={`glass glass-frost relative flex h-14 items-center justify-center overflow-hidden rounded-full text-[14.5px] font-medium select-none ${
-        phase === "done" ? "!bg-mint/12 text-mint-text" : "text-fog"
+        phase === "done" ? "bg-mint/12 text-mint-text" : "text-fog"
       } ${disabled ? "opacity-50" : ""}`}
     >
       <span className="pl-10" style={{ opacity: fade }} aria-live="polite">
@@ -94,7 +89,7 @@ export function SlideToConfirm({ label, workingLabel, doneLabel, disabled = fals
         onPointerUp={() => release(true)}
         onPointerCancel={() => release(false)}
         onKeyDown={key}
-        className={`glass absolute top-1 left-1 grid size-12 cursor-grab touch-none place-items-center rounded-full !bg-white/85 active:cursor-grabbing ${
+        className={`glass absolute top-1 left-1 grid size-12 cursor-grab touch-none place-items-center rounded-full bg-white/85 active:cursor-grabbing ${
           phase === "dragging" ? "" : "slide-x"
         }`}
         style={{ transform: `translateX(${offset}px)${phase === "dragging" ? " scale(1.1)" : ""}` }}

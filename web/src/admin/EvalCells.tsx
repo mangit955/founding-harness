@@ -1,8 +1,10 @@
 import { type CSSProperties, useCallback } from "react";
 
-import { type EvalResult, type EvalRunDetail, releaseApi } from "../api/org";
+import { type EvalResult, type EvalRun, type EvalRunDetail, releaseApi } from "../api/org";
 import { useAdminSession } from "./session";
 import { Loading, useLoad, when } from "./ui";
+
+export const isPending = (run: EvalRun | null) => run !== null && (run.status === "queued" || run.status === "running");
 
 export function useRunDetail(runId: string) {
   const { token } = useAdminSession();

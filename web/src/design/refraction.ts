@@ -45,7 +45,20 @@ function edgeNormal(x: number, y: number, width: number, height: number, radius:
   return { depth: radius + nearest, nx, ny, outside: false };
 }
 
+const MAP_CACHE_LIMIT = 64;
+const maps = new Map<string, string>();
+
 function displacementMap(width: number, height: number, radius: number, rim: number): string {
+  const key = `${width}:${height}:${radius}:${rim}`;
+  const cached = maps.get(key);
+  if (cached !== undefined) return cached;
+  const url = drawMap(width, height, radius, rim);
+  if (maps.size >= MAP_CACHE_LIMIT) maps.clear();
+  maps.set(key, url);
+  return url;
+}
+
+function drawMap(width: number, height: number, radius: number, rim: number): string {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;

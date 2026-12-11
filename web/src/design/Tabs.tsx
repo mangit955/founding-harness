@@ -1,4 +1,6 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+
+import { useMergedRef } from "./Glass";
 
 import { useGlass } from "./refraction";
 import { usePrefersReducedMotion } from "./motion";
@@ -20,13 +22,7 @@ export function GlassTabs<T extends string>({ label, options, value, onChange }:
   const [place, setPlace] = useState<{ x: number; width: number } | null>(null);
   const reduced = usePrefersReducedMotion();
   const refract = useGlass<HTMLSpanElement>({ bend: 18, blur: 1.5, rim: 12 });
-  const attachLens = useCallback(
-    (element: HTMLSpanElement | null) => {
-      lens.current = element;
-      refract(element);
-    },
-    [refract],
-  );
+  const attachLens = useMergedRef(lens, refract);
 
   useLayoutEffect(() => {
     const measure = () => {
@@ -68,7 +64,7 @@ export function GlassTabs<T extends string>({ label, options, value, onChange }:
         <span
           ref={attachLens}
           aria-hidden="true"
-          className="glass lens absolute top-1 left-1 h-8 rounded-full !bg-white/80 dark:!bg-white/10"
+          className="glass lens absolute top-1 left-1 h-8 rounded-full bg-white/80 dark:bg-white/10"
           style={{ width: place.width, transform: `translateX(${place.x}px)` }}
         />
       )}

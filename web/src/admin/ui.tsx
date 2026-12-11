@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { ApiError } from "../api/http";
+import { glassButton } from "../design/Glass";
 
 export type Loaded<T> =
   | { phase: "loading" }
@@ -144,8 +145,7 @@ export function ErrorLine({ error }: { error: string | null }) {
   );
 }
 
-const button = "glass press inline-flex h-10 items-center justify-center gap-2 rounded-full px-4 text-[13.5px] font-medium";
-export const primary = `${button} glass-ink`;
-export const secondary = button;
+export const primary = `${glassButton} glass-ink`;
+export const secondary = glassButton;
 export const link =
   "font-medium text-ink underline decoration-ink-4 underline-offset-4 transition-colors hover:decoration-ink dark:text-snow dark:decoration-fog-3 dark:hover:decoration-snow";

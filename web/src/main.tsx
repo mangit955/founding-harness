@@ -3,8 +3,8 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Route, Routes } from "react-router";
 
 import { AdminCallback, AdminPage } from "./admin/AdminPage";
-import { primary, secondary } from "./admin/ui";
 import { ChatPage } from "./chat/ChatPage";
+import { glassButton } from "./design/Glass";
 import { Mark } from "./design/icons";
 import "./index.css";
 
@@ -23,10 +23,10 @@ function Home() {
           Each Agent has a public chat page at <code className="font-mono text-[13px]">/chat/&lt;org&gt;/&lt;agent&gt;</code>.
         </p>
         <div className="mt-7 flex flex-wrap gap-2">
-          <Link className={primary} to="/chat/fluxgate/sdr">
+          <Link className={`${glassButton} glass-ink`} to="/chat/fluxgate/sdr">
             Open the Fluxgate assistant
           </Link>
-          <Link className={secondary} to="/admin">
+          <Link className={glassButton} to="/admin">
             Admin sign-in
           </Link>
         </div>
