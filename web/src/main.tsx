@@ -3,28 +3,40 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Route, Routes } from "react-router";
 
 import { AdminCallback, AdminPage } from "./admin/AdminPage";
+import { primary, secondary } from "./admin/ui";
 import { ChatPage } from "./chat/ChatPage";
+import { Mark } from "./design/icons";
 import "./index.css";
 
 function Home() {
   return (
-    <main className="mx-auto max-w-xl px-4 py-16 text-slate-700">
-      <h1 className="text-xl font-semibold text-slate-900">Founding Harness</h1>
-      <p className="mt-2">
-        Each Agent has a public chat page at <code>/chat/&lt;org&gt;/&lt;agent&gt;</code>.
-      </p>
-      <Link className="mt-4 inline-block text-indigo-600 underline" to="/chat/fluxgate/sdr">
-        Open the Fluxgate demo assistant
-      </Link>
-      <Link className="mt-2 block text-indigo-600 underline" to="/admin">
-        Admin sign-in
-      </Link>
-    </main>
+    <div className="grid min-h-dvh place-items-center bg-canvas text-ink">
+      <main className="rise w-full max-w-md px-6">
+        <span className="mb-6 grid size-11 place-items-center rounded-[13px] bg-ink">
+          <Mark inverted size={22} />
+        </span>
+        <h1 className="display text-[32px] leading-tight font-semibold">
+          Founding Harness
+          <span className="block text-ink-4">One runtime, many Agents.</span>
+        </h1>
+        <p className="mt-4 text-ink-2">
+          Each Agent has a public chat page at <code className="font-mono text-[13px]">/chat/&lt;org&gt;/&lt;agent&gt;</code>.
+        </p>
+        <div className="mt-7 flex flex-wrap gap-2">
+          <Link className={primary} to="/chat/fluxgate/sdr">
+            Open the Fluxgate assistant
+          </Link>
+          <Link className={secondary} to="/admin">
+            Admin sign-in
+          </Link>
+        </div>
+      </main>
+    </div>
   );
 }
 
 function NotFound() {
-  return <main className="px-4 py-16 text-center text-slate-600">Page not found.</main>;
+  return <main className="grid min-h-dvh place-items-center bg-canvas text-ink-2">Page not found.</main>;
 }
 
 createRoot(document.getElementById("root")!).render(
