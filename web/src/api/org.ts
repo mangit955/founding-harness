@@ -19,6 +19,21 @@ export type KnowledgeSourceSummary = {
   document_count: number;
 };
 
+export type KnowledgeSource = KnowledgeSourceSummary & {
+  documents: { path: string; title: string }[];
+};
+
+export type IngestStats = { added: number; updated: number; unchanged: number; removed: number };
+
+export type OrgSettings = {
+  org: { id: string; slug: string; name: string };
+  integrations: { name: string; configured: boolean; detail: string }[];
+  models: { id: string; label: string }[];
+  tools: { id: string; side_effect: boolean; allowed_principals: string[] }[];
+  skills: { id: string; required_tools: string[] }[];
+  roles: Record<string, string[]>;
+};
+
 export type ConversationSummary = {
   id: string;
   agent_id: string;
@@ -101,6 +116,11 @@ export const orgApi = {
   agents: (token: string) => request<AgentSummary[]>("GET", "/org/agents", token),
   knowledgeSources: (token: string) =>
     request<KnowledgeSourceSummary[]>("GET", "/org/knowledge-sources", token),
+  knowledgeSource: (token: string, id: string) =>
+    request<KnowledgeSource>("GET", `/org/knowledge-sources/${enc(id)}`, token),
+  replaceDocuments: (token: string, id: string, documents: { path: string; content: string }[]) =>
+    request<IngestStats>("PUT", `/org/knowledge-sources/${enc(id)}/documents`, token, { documents }),
+  settings: (token: string) => request<OrgSettings>("GET", "/org/settings", token),
   conversations: (token: string) =>
     request<ConversationSummary[]>("GET", "/org/conversations", token),
   conversation: (token: string, id: string) =>

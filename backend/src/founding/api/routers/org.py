@@ -10,6 +10,7 @@ from founding.api.schemas import FromRow
 from founding.apps.sdr.leads import leads_for_conversation, list_escalations
 from founding.core.db import get_in_org
 from founding.core.identity import PERMISSIONS, Permission, PrincipalKind, get_org
+from founding.core.inference import PROVIDER_RETRIES
 from founding.core.knowledge.models import KnowledgeSource
 from founding.core.knowledge.service import (
     IngestStats,
@@ -117,6 +118,37 @@ class ConversationOut(ConversationSummaryOut):
     escalations: list[EscalationOut]
 
 
+class IntegrationOut(BaseModel):
+    name: str
+    configured: bool
+    detail: str
+
+
+class ModelOut(BaseModel):
+    id: str
+    label: str
+
+
+class ToolOut(BaseModel):
+    id: str
+    side_effect: bool
+    allowed_principals: list[PrincipalKind]
+
+
+class SkillOut(BaseModel):
+    id: str
+    required_tools: list[str]
+
+
+class SettingsOut(BaseModel):
+    org: OrgOut
+    integrations: list[IntegrationOut]
+    models: list[ModelOut]
+    tools: list[ToolOut]
+    skills: list[SkillOut]
+    roles: dict[PrincipalKind, list[Permission]]
+
+
 @router.get("/me")
 async def me(principal: ViewerDep, session: SessionDep) -> MeOut:
     org = await get_org(session, principal.org_id)
@@ -207,4 +239,50 @@ async def get_conversation(
         turns=[TurnOut.model_validate(t) for t in turns],
         leads=[LeadSummaryOut.model_validate(lead) for lead in leads],
         escalations=[EscalationOut.model_validate(e) for e in escalations],
+    )
+
+
+@router.get("/settings")
+async def get_org_settings(
+    principal: ViewerDep, runtime: RuntimeDep, session: SessionDep
+) -> SettingsOut:
+    settings = get_settings()
+    catalog = runtime.catalog
+    key = settings.openrouter_api_key
+    return SettingsOut(
+        org=OrgOut.model_validate(await get_org(session, principal.org_id)),
+        integrations=[
+            IntegrationOut(
+                name="OpenRouter inference",
+                configured=key is not None and bool(key.get_secret_value()),
+                detail=f"{settings.openrouter_base_url}, {PROVIDER_RETRIES} retries on 429/5xx",
+            ),
+            IntegrationOut(
+                name="Langfuse tracing",
+                configured=settings.tracing_configured,
+                detail=settings.langfuse_host,
+            ),
+            IntegrationOut(
+                name="Keycloak sign-in",
+                configured=True,
+                detail=settings.oidc_issuer,
+            ),
+            IntegrationOut(
+                name="Embeddings",
+                configured=True,
+                detail=f"{settings.embedding_model}, local",
+            ),
+        ],
+        models=[ModelOut(id=m.id, label=m.label) for m in catalog.models.values()],
+        tools=[
+            ToolOut(
+                id=t.id, side_effect=t.side_effect, allowed_principals=sorted(t.allowed_principals)
+            )
+            for t in catalog.tools.values()
+        ],
+        skills=[
+            SkillOut(id=s.id, required_tools=list(s.required_tools))
+            for s in catalog.skills.values()
+        ],
+        roles={kind: sorted(perms) for kind, perms in PERMISSIONS.items() if perms},
     )

@@ -333,7 +333,13 @@ async def test_no_secret_or_token_appears_in_responses_or_logs(
 
     bodies: list[str] = []
     for headers in (admin, analyst, bearer("not-a-token"), {}):
-        for path in ["/org/me", "/org/agents", "/public/auth-config", *ours.resource_paths()]:
+        for path in [
+            "/org/me",
+            "/org/agents",
+            "/org/settings",
+            "/public/auth-config",
+            *ours.resource_paths(),
+        ]:
             bodies.append((await http.get(path, headers=headers)).text)
         for path in theirs.resource_paths():
             bodies.append((await http.get(path, headers=headers)).text)
@@ -367,6 +373,25 @@ async def test_no_secret_or_token_appears_in_responses_or_logs(
     leaked = [name for name, value in secrets.items() if value in output]
     assert "turn_finished" in captured.out
     assert leaked == []
+
+
+async def test_settings_say_what_is_configured_without_any_value(
+    http: AsyncClient, ours: Tenant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "openrouter_api_key", SecretStr(SENTINEL_API_KEY))
+    monkeypatch.setattr(settings, "langfuse_public_key", None)
+    for kind in ("admin", "analyst"):
+        response = await http.get("/org/settings", headers=as_(kind, ours))
+        assert response.status_code == 200
+        body = response.json()
+        configured = {item["name"]: item["configured"] for item in body["integrations"]}
+        assert configured["OpenRouter inference"] is True
+        assert configured["Langfuse tracing"] is False
+        assert body["org"]["slug"] == ours.org.org_slug
+        assert "save_lead" in {tool["id"] for tool in body["tools"]}
+        assert SENTINEL_API_KEY not in response.text
+    assert (await http.get("/org/settings")).status_code == 401
 
 
 async def test_the_web_app_gets_the_issuer_and_public_client_id(http: AsyncClient) -> None:
