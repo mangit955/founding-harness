@@ -4,7 +4,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.openrouter import OpenRouterModel
 from pydantic_ai.providers.openrouter import OpenRouterProvider
 
-from founding.core.settings import Integration, Settings, get_settings
+from founding.core.settings import get_settings
 
 PROVIDER_RETRIES = 2
 APP_TITLE = "Founding Harness"
@@ -29,15 +29,7 @@ def openrouter_model(
 
 def build_model(model_id: str) -> Model:
     settings = get_settings()
-    key = settings.openrouter_api_key
-    if key is None or not settings.inference_configured:
+    key = settings.openrouter_key
+    if key is None:
         raise InferenceNotConfigured("OPENROUTER_API_KEY is not set")
-    return openrouter_model(model_id, key.get_secret_value(), settings.openrouter_base_url)
-
-
-def inference_status(settings: Settings) -> Integration:
-    return Integration(
-        name="OpenRouter inference",
-        configured=settings.inference_configured,
-        detail=f"{settings.openrouter_base_url}, {PROVIDER_RETRIES} retries on 429/5xx",
-    )
+    return openrouter_model(model_id, key, settings.openrouter_base_url)

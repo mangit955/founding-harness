@@ -118,13 +118,13 @@ class ConversationOut(ConversationSummaryOut):
     escalations: list[EscalationOut]
 
 
-class IntegrationOut(BaseModel):
+class IntegrationOut(FromRow):
     name: str
     configured: bool
     detail: str
 
 
-class ModelOut(BaseModel):
+class ModelOut(FromRow):
     id: str
     label: str
 
@@ -135,7 +135,7 @@ class ToolOut(BaseModel):
     allowed_principals: list[PrincipalKind]
 
 
-class SkillOut(BaseModel):
+class SkillOut(FromRow):
     id: str
     required_tools: list[str]
 
@@ -250,20 +250,14 @@ async def get_org_settings(
     catalog = runtime.catalog
     return SettingsOut(
         org=OrgOut.model_validate(await get_org(session, principal.org_id)),
-        integrations=[
-            IntegrationOut(name=i.name, configured=i.configured, detail=i.detail)
-            for i in integration_status(settings)
-        ],
-        models=[ModelOut(id=m.id, label=m.label) for m in catalog.models.values()],
+        integrations=[IntegrationOut.model_validate(i) for i in integration_status(settings)],
+        models=[ModelOut.model_validate(m) for m in catalog.models.values()],
         tools=[
             ToolOut(
                 id=t.id, side_effect=t.side_effect, allowed_principals=sorted(t.allowed_principals)
             )
             for t in catalog.tools.values()
         ],
-        skills=[
-            SkillOut(id=s.id, required_tools=list(s.required_tools))
-            for s in catalog.skills.values()
-        ],
+        skills=[SkillOut.model_validate(s) for s in catalog.skills.values()],
         roles={kind: sorted(perms) for kind, perms in PERMISSIONS.items() if perms},
     )

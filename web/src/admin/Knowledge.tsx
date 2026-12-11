@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Link, useParams } from "react-router";
 
-import { type IngestStats, type KnowledgeSourceSummary, orgApi } from "../api/org";
+import { type DocumentUpload, type IngestStats, type KnowledgeSourceSummary, orgApi } from "../api/org";
 import { useAdminSession } from "./session";
 import { ErrorLine, Loading, Row, Section, primary, useAction, useLoad } from "./ui";
 
@@ -9,13 +9,13 @@ const MARKDOWN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
 const MAX_DOCUMENT_CHARS = 200_000;
 const MAX_DOCUMENTS = 200;
 
-export function KnowledgeSourceRows({ sources, linkTo }: { sources: KnowledgeSourceSummary[]; linkTo: (id: string) => string }) {
+export function KnowledgeSourceRows({ sources }: { sources: KnowledgeSourceSummary[] }) {
   return (
     <Section title="Knowledge Sources" empty={sources.length === 0}>
       {sources.map((source) => (
         <Row
           key={source.id}
-          primary={<Link className="text-indigo-700 underline" to={linkTo(source.id)}>{source.name}</Link>}
+          primary={<Link className="text-indigo-700 underline" to={`/admin/knowledge/${source.id}`}>{source.name}</Link>}
           secondary={source.slug}
         >
           {source.document_count} documents
@@ -28,23 +28,24 @@ export function KnowledgeSourceRows({ sources, linkTo }: { sources: KnowledgeSou
 export function KnowledgeList() {
   const { token } = useAdminSession();
   const { state } = useLoad(useCallback(() => orgApi.knowledgeSources(token), [token]));
-  return <Loading state={state}>{(sources) => <KnowledgeSourceRows sources={sources} linkTo={(id) => id} />}</Loading>;
+  return <Loading state={state}>{(sources) => <KnowledgeSourceRows sources={sources} />}</Loading>;
 }
 
-type Upload = { path: string; content: string };
-
-function problems(uploads: Upload[]): string[] {
+function nameProblems(files: File[]): string[] {
   const found: string[] = [];
-  if (uploads.length > MAX_DOCUMENTS) found.push(`At most ${MAX_DOCUMENTS} files at once.`);
-  for (const upload of uploads) {
-    if (!MARKDOWN_NAME.test(upload.path)) {
-      found.push(`${upload.path}: use letters, digits, ".", "_" or "-" and end in lower-case ".md".`);
-    }
-    if (upload.content.length > MAX_DOCUMENT_CHARS) {
-      found.push(`${upload.path}: longer than ${MAX_DOCUMENT_CHARS.toLocaleString()} characters.`);
+  if (files.length > MAX_DOCUMENTS) found.push(`At most ${MAX_DOCUMENTS} files at once.`);
+  for (const file of files) {
+    if (!MARKDOWN_NAME.test(file.name)) {
+      found.push(`${file.name}: use letters, digits, ".", "_" or "-" and end in lower-case ".md".`);
     }
   }
   return found;
+}
+
+function sizeProblems(uploads: DocumentUpload[]): string[] {
+  return uploads
+    .filter((upload) => upload.content.length > MAX_DOCUMENT_CHARS)
+    .map((upload) => `${upload.path}: longer than ${MAX_DOCUMENT_CHARS.toLocaleString()} characters.`);
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -60,9 +61,11 @@ export function KnowledgeSourcePage() {
 
   const replace = () =>
     run(async () => {
+      const badNames = nameProblems(files);
+      if (badNames.length > 0) throw new Error(badNames.join(" "));
       const uploads = await Promise.all(files.map(async (file) => ({ path: file.name, content: await file.text() })));
-      const found = problems(uploads);
-      if (found.length > 0) throw new Error(found.join(" "));
+      const tooLong = sizeProblems(uploads);
+      if (tooLong.length > 0) throw new Error(tooLong.join(" "));
       setStats(await orgApi.replaceDocuments(token, id, uploads));
       setFiles([]);
       setPicker((n) => n + 1);

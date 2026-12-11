@@ -1,7 +1,7 @@
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Protocol
 
-from procrastinate import App, Blueprint, PsycopgConnector, RetryStrategy
+from procrastinate import App, Blueprint, JobContext, PsycopgConnector, RetryStrategy
 from procrastinate.exceptions import AlreadyEnqueued
 from procrastinate.jobs import Job, Status
 from sqlalchemy import text
@@ -14,6 +14,10 @@ from founding.core.telemetry import get_logger
 log = get_logger(__name__)
 
 STALLED_AFTER_SECONDS = 60
+RECOVERY_NAMESPACE = "jobs"
+RECOVERY_TASK = f"{RECOVERY_NAMESPACE}:recover_stalled"
+
+GiveUpHook = Callable[[Job], Awaitable[None]]
 WORKER_ALIVE_WITHIN_SECONDS = 30
 
 
@@ -36,12 +40,29 @@ def libpq_conninfo(sqlalchemy_url: str) -> str:
     return make_url(sqlalchemy_url).set(drivername="postgresql").render_as_string(False)
 
 
-def build_job_app(blueprints: Mapping[str, Blueprint]) -> App:
+def build_job_app(
+    blueprints: Mapping[str, Blueprint], on_give_up: Mapping[str, GiveUpHook] | None = None
+) -> App:
     url = get_settings().database_url.get_secret_value()
     app = App(connector=PsycopgConnector(conninfo=libpq_conninfo(url)))
     for namespace, blueprint in blueprints.items():
         app.add_tasks_from(blueprint, namespace=namespace)
+    app.add_tasks_from(recovery_blueprint(on_give_up or {}), namespace=RECOVERY_NAMESPACE)
     return app
+
+
+def recovery_blueprint(on_give_up: Mapping[str, GiveUpHook]) -> Blueprint:
+    blueprint = Blueprint()
+
+    @blueprint.periodic(cron="* * * * *")
+    @blueprint.task(name="recover_stalled", pass_context=True)
+    async def recover_stalled(context: JobContext, timestamp: int) -> None:
+        for job in await retry_stalled_jobs(context.app):
+            hook = on_give_up.get(job.task_name)
+            if hook is not None:
+                await hook(job)
+
+    return blueprint
 
 
 async def retry_stalled_jobs(app: App, stalled_after_s: float = STALLED_AFTER_SECONDS) -> list[Job]:

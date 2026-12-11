@@ -35,6 +35,8 @@ export type KnowledgeSource = KnowledgeSourceSummary & {
 
 export type IngestStats = { added: number; updated: number; unchanged: number; removed: number };
 
+export type DocumentUpload = { path: string; content: string };
+
 export type OrgSettings = {
   org: Org;
   integrations: { name: string; configured: boolean; detail: string }[];
@@ -128,7 +130,7 @@ export const orgApi = {
     request<KnowledgeSourceSummary[]>("GET", "/org/knowledge-sources", token),
   knowledgeSource: (token: string, id: string) =>
     request<KnowledgeSource>("GET", `/org/knowledge-sources/${enc(id)}`, token),
-  replaceDocuments: (token: string, id: string, documents: { path: string; content: string }[]) =>
+  replaceDocuments: (token: string, id: string, documents: DocumentUpload[]) =>
     request<IngestStats>("PUT", `/org/knowledge-sources/${enc(id)}/documents`, token, { documents }),
   settings: (token: string) => request<OrgSettings>("GET", "/org/settings", token),
   conversations: (token: string) =>

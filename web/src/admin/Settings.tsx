@@ -49,7 +49,7 @@ export function SettingsPage() {
           <Section title="Roles" empty={false}>
             {Object.entries(settings.roles).map(([role, permissions]) => (
               <Row key={role} primary={role} secondary="">
-                {permissions.join(", ").replaceAll("_", " ")}
+                {permissions.map(label).join(", ")}
               </Row>
             ))}
           </Section>

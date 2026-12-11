@@ -11,7 +11,7 @@ import { KnowledgeList, KnowledgeSourcePage, KnowledgeSourceRows } from "./Knowl
 import { SettingsPage } from "./Settings";
 import { LeadDetailPage, LeadList } from "./Leads";
 import { type AdminSession, AdminSessionContext, useAdminSession } from "./session";
-import { Centered, Loading, Row, Section, failure, ms, useLoad } from "./ui";
+import { Centered, Loading, Row, Section, failure, label, ms, useLoad } from "./ui";
 
 type GateState =
   | { phase: "loading" }
@@ -160,7 +160,7 @@ function Overview() {
       {([agents, sources, leads, escalations, monitoring]) => (
         <>
           <p className="text-sm text-slate-600">
-            You can: <span className="font-medium">{me.permissions.join(", ").replaceAll("_", " ")}</span>
+            You can: <span className="font-medium">{me.permissions.map(label).join(", ")}</span>
           </p>
           <div className="grid grid-cols-2 gap-4">
             <Metric label="Leads" value={leads.length} to="/admin/leads" />
@@ -196,7 +196,7 @@ function Overview() {
               );
             })}
           </Section>
-          <KnowledgeSourceRows sources={sources} linkTo={(id) => `knowledge/${id}`} />
+          <KnowledgeSourceRows sources={sources} />
         </>
       )}
     </Loading>

@@ -17,10 +17,17 @@ from founding.apps import build_catalog
 from founding.apps.sdr.summary import sdr_blueprint
 from founding.core.db import get_sessionmaker
 from founding.core.inference import PROVIDER_RETRIES, openrouter_model
-from founding.core.jobs import ProcrastinateQueue, build_job_app
+from founding.core.jobs import RECOVERY_TASK, ProcrastinateQueue, build_job_app
 from founding.harness.catalog import ToolSpec
-from founding.harness.evals.jobs import EVAL_ATTEMPTS, RUN_TASK, defer_run, eval_blueprint
+from founding.harness.evals.jobs import (
+    EVAL_ATTEMPTS,
+    RUN_TASK,
+    defer_run,
+    eval_blueprint,
+    fail_lost_run,
+)
 from founding.harness.evals.models import EvalResult, EvalRun
+from founding.harness.evals.runner import EvalEnvironment
 from founding.harness.reply import FALLBACK_MESSAGE
 from tests.chat_helpers import load_tool_calls, send
 from tests.conftest import ChatClientFactory, SeededOrg, sdr_config, seed_org, start_chat
@@ -31,7 +38,6 @@ from tests.integration.test_chat import insert_running_turn, load_turn
 
 REPLY = {"message": "Hello!", "grounding": "not_applicable", "intent": "other"}
 RETRY_NOW = {"retry-after-ms": "1"}
-RECOVERY_TASK = "evals:recover_stalled_jobs"
 
 
 def completion() -> dict[str, Any]:
@@ -166,10 +172,7 @@ async def test_a_worker_that_dies_mid_eval_has_its_job_requeued_and_the_run_resu
     model = pricing_model()
     run_id, jobs = await eval_jobs(fluxgate, tmp_path, model)
 
-    async with jobs.open_async():
-        await start_eval_on_a_worker_that_dies(jobs, fluxgate.org_id, run_id)
-        await jobs.configure_task(RECOVERY_TASK).defer_async(timestamp=0)
-        await jobs.run_worker_async(wait=False, install_signal_handlers=False, listen_notify=False)
+    await recover_after_a_dead_worker(jobs, fluxgate.org_id, run_id, earlier_attempts=0)
 
     assert set(model.prompts) == {"Can I see it in action?"}
     async with get_sessionmaker()() as session:
@@ -183,13 +186,9 @@ async def test_a_job_that_keeps_killing_its_worker_stops_at_its_attempt_limit(
     model = pricing_model()
     run_id, jobs = await eval_jobs(fluxgate, tmp_path, model)
 
-    async with jobs.open_async():
-        job_id = await start_eval_on_a_worker_that_dies(
-            jobs, fluxgate.org_id, run_id, earlier_attempts=EVAL_ATTEMPTS
-        )
-        await jobs.configure_task(RECOVERY_TASK).defer_async(timestamp=0)
-        await jobs.run_worker_async(wait=False, install_signal_handlers=False, listen_notify=False)
-        status = await jobs.job_manager.get_job_status_async(job_id)
+    status = await recover_after_a_dead_worker(
+        jobs, fluxgate.org_id, run_id, earlier_attempts=EVAL_ATTEMPTS
+    )
 
     assert status == Status.FAILED
     assert model.prompts == []
@@ -205,12 +204,9 @@ async def test_a_stalled_job_gets_as_many_runs_as_a_crashing_one(
     model = pricing_model()
     run_id, jobs = await eval_jobs(fluxgate, tmp_path, model)
 
-    async with jobs.open_async():
-        await start_eval_on_a_worker_that_dies(
-            jobs, fluxgate.org_id, run_id, earlier_attempts=EVAL_ATTEMPTS - 1
-        )
-        await jobs.configure_task(RECOVERY_TASK).defer_async(timestamp=0)
-        await jobs.run_worker_async(wait=False, install_signal_handlers=False, listen_notify=False)
+    await recover_after_a_dead_worker(
+        jobs, fluxgate.org_id, run_id, earlier_attempts=EVAL_ATTEMPTS - 1
+    )
 
     async with get_sessionmaker()() as session:
         finished = await session.get_one(EvalRun, run_id)
@@ -221,12 +217,29 @@ async def eval_jobs(org: SeededOrg, tmp_path: Path, model: ScriptedModel) -> tup
     content = tmp_path / "content"
     write_eval_dataset(content, [PRICE_CASE, SCORED_CASE])
     run = await new_run(org)
-    environment = eval_blueprint(lambda: eval_env(model, content, tmp_path / "blobs"))
-    return run.id, build_job_app({"sdr": sdr_blueprint(), "evals": environment})
+
+    def environment() -> EvalEnvironment:
+        return eval_env(model, content, tmp_path / "blobs")
+
+    jobs = build_job_app(
+        {"sdr": sdr_blueprint(), "evals": eval_blueprint(environment)},
+        on_give_up={RUN_TASK: fail_lost_run(environment)},
+    )
+    return run.id, jobs
+
+
+async def recover_after_a_dead_worker(
+    jobs: App, org_id: UUID, run_id: UUID, earlier_attempts: int
+) -> Status:
+    async with jobs.open_async():
+        job_id = await start_eval_on_a_worker_that_dies(jobs, org_id, run_id, earlier_attempts)
+        await jobs.configure_task(RECOVERY_TASK).defer_async(timestamp=0)
+        await jobs.run_worker_async(wait=False, install_signal_handlers=False, listen_notify=False)
+        return await jobs.job_manager.get_job_status_async(job_id)
 
 
 async def start_eval_on_a_worker_that_dies(
-    jobs: App, org_id: UUID, run_id: UUID, earlier_attempts: int = 0
+    jobs: App, org_id: UUID, run_id: UUID, earlier_attempts: int
 ) -> int:
     await defer_run(ProcrastinateQueue(jobs), org_id, run_id)
     dead_worker = await jobs.job_manager.register_worker()

@@ -170,11 +170,11 @@ class TurnRuntime:
             policy = config.policy
 
             turn = await _turn_by_client_id(session, conversation.id, client_message_id)
-            now = await session.scalar(select(func.now()))
-            assert now is not None
-            if turn is not None and not can_rerun(turn, policy.turn_timeout_s, now):
-                raise TurnInProgress(client_message_id)
             if turn is not None:
+                now = await session.scalar(select(func.now()))
+                assert now is not None
+                if not can_rerun(turn, policy.turn_timeout_s, now):
+                    raise TurnInProgress(client_message_id)
                 await _check_same_text(session, turn, text)
                 turn.status = "running"
                 turn.started_at = now
