@@ -26,7 +26,7 @@ Status: **Met**, **Partial** (what is missing is said), or **Not built** (listed
 | 04 | Execution: configurable runtime, multi-step, typed tools, skills, limits, errors | Met | `harness/runtime.py`, `harness/catalog.py`, `harness/gate.py`; `test_failures.py` |
 | 04 | Data: ingestion and retrieval, persistent conversations, storage and artifacts | Met | `core/knowledge/`, `harness/conversations.py`, `core/storage.py` (eval reports as blobs) |
 | 04 | Quality: logs, traces, latency, usage, evals, versioning | Met | structlog, Langfuse, `turns.latency_ms` and token columns, `harness/evals/`, Versions |
-| 04 | Delivery: reproducible install, config, tests | Met | [Install](#install), `.env.example`, `make check` (298 tests) |
+| 04 | Delivery: reproducible install, config, tests | Met | [Install](#install), `.env.example`, `make check` (299 tests) |
 | 05 | Validated, versionable config (model, instructions, knowledge, tools, skills, policy, dataset) | Met | `harness/config.py`, `content/agents/*.yaml`, Versions freeze it ([ADR 4](docs/adr/0004-a-version-freezes-config-not-knowledge.md)) |
 | 05 | Context assembly, structured output validation, tool permissions outside the model | Met | `harness/context.py`, `harness/reply.py`, `harness/gate.py`; `test_gate.py`, `test_reply.py` |
 | 05 | Runtime independent of the business app | Met | The employee Agent has no app module ([Employee agent](#employee-knowledge-agent)) |
