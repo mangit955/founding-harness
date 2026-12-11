@@ -1,10 +1,8 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 from uuid import UUID
 
-from httpx import AsyncClient
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo
@@ -17,12 +15,12 @@ from founding.harness.catalog import ToolSpec
 from founding.harness.conversations import (
     Conversation,
     Message,
-    ToolCall,
     Turn,
     mark_stale_turns_interrupted,
 )
 from founding.harness.reply import FALLBACK_MESSAGE
 from founding.harness.runtime import TurnRuntime
+from tests.chat_helpers import load_tool_calls, send
 from tests.conftest import ChatClientFactory, SeededOrg, sdr_config, seed_org, start_chat
 from tests.fakes import (
     FakeEmbedder,
@@ -38,26 +36,9 @@ from tests.fakes import (
 )
 
 
-async def send(
-    http: AsyncClient, headers: dict[str, str], conversation_id: str, text: str, msg_id: str
-) -> Any:
-    return await http.post(
-        f"/public/conversations/{conversation_id}/messages",
-        json={"client_message_id": msg_id, "text": text},
-        headers=headers,
-    )
-
-
 async def load_turn(turn_id: str) -> Turn:
     async with get_sessionmaker()() as session:
         return await session.get_one(Turn, UUID(turn_id))
-
-
-async def load_tool_calls(turn_id: str) -> list[ToolCall]:
-    async with get_sessionmaker()() as session:
-        return list(
-            await session.scalars(select(ToolCall).where(ToolCall.turn_id == UUID(turn_id)))
-        )
 
 
 async def test_a_visitor_gets_a_cited_answer(
@@ -171,7 +152,8 @@ async def test_a_tool_outside_the_version_never_runs(
         response = await send(http, headers, conversation_id, "Save me as a lead", "m1")
 
     assert response.json()["status"] == "completed"
-    assert await load_tool_calls(response.json()["turn_id"]) == []
+    calls = await load_tool_calls(response.json()["turn_id"])
+    assert [(c.tool, c.status) for c in calls] == [("save_lead", "denied")]
     assert any("Unknown tool name: 'save_lead'" in text for text in told), told
 
 

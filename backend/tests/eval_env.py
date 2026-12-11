@@ -4,13 +4,17 @@ from typing import Any
 import yaml
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo
+from sqlalchemy import select
 
 from founding.apps import build_catalog
 from founding.core.db import get_sessionmaker
 from founding.core.storage import LocalBlobStore
 from founding.core.tracing import DisabledTracer
+from founding.harness.agents import AgentVersion
 from founding.harness.evals.cases import dataset_path
-from founding.harness.evals.runner import EvalEnvironment
+from founding.harness.evals.models import EvalResult, EvalRun
+from founding.harness.evals.runner import EvalEnvironment, create_run
+from tests.conftest import SeededOrg
 from tests.fakes import FakeEmbedder, ScriptedModel, answer, call, document_ids, tool_returns
 
 BREAKS_PRICING = "Never state prices; tell visitors to email sales."
@@ -82,3 +86,29 @@ def eval_env(model: ScriptedModel, content_dir: Path, blob_dir: Path) -> EvalEnv
         content_dir=content_dir,
         tracer=DisabledTracer(),
     )
+
+
+async def version_of(org: SeededOrg, number: int = 1) -> AgentVersion:
+    async with get_sessionmaker()() as session:
+        version = await session.scalar(
+            select(AgentVersion).where(
+                AgentVersion.agent_id == org.agent_id, AgentVersion.number == number
+            )
+        )
+        assert version is not None
+        return version
+
+
+async def new_run(org: SeededOrg) -> EvalRun:
+    async with get_sessionmaker()() as session:
+        run = await create_run(session, await version_of(org), "test")
+        await session.commit()
+        return run
+
+
+async def stored(run: EvalRun) -> dict[str, bool]:
+    async with get_sessionmaker()() as session:
+        rows = await session.execute(
+            select(EvalResult.case_id, EvalResult.passed).where(EvalResult.run_id == run.id)
+        )
+        return {case_id: passed for case_id, passed in rows}

@@ -13,7 +13,7 @@ from sqlalchemy.engine import make_url
 
 from founding.core.tracing import Tracer
 from founding.harness.catalog import Catalog
-from founding.harness.config import AgentConfig
+from founding.harness.config import AgentConfig, load_agent_config
 from tests.fakes import FakeEmbedder, RecordingQueue, ScriptedModel
 from tests.staff_tokens import local_verifier
 
@@ -62,7 +62,13 @@ class SeededOrg:
     source_id: UUID
 
 
-async def seed_org(config: AgentConfig, blob_dir: Path) -> SeededOrg:
+async def seed_org(
+    config: AgentConfig,
+    blob_dir: Path,
+    agent_slug: str = "sdr",
+    source_slug: str = "fluxgate-docs",
+    content_folder: str = "fluxgate",
+) -> SeededOrg:
     from founding.cli import read_markdown_files
     from founding.core.db import get_sessionmaker
     from founding.core.identity import get_or_create_org
@@ -73,18 +79,33 @@ async def seed_org(config: AgentConfig, blob_dir: Path) -> SeededOrg:
     slug = f"org-{uuid4().hex[:8]}"
     async with get_sessionmaker()() as session:
         org = await get_or_create_org(session, slug, "Test Org")
-        source = await get_or_create_source(session, org.id, "fluxgate-docs", "Fluxgate docs")
-        files = read_markdown_files(CONTENT_DIR / "fluxgate")
+        source = await get_or_create_source(session, org.id, source_slug, source_slug)
+        files = read_markdown_files(CONTENT_DIR / content_folder)
         await ingest_files(session, FakeEmbedder(), LocalBlobStore(blob_dir), source, files)
-        agent, _version = await seed_agent(session, org.id, "sdr", config)
+        agent, _version = await seed_agent(session, org.id, agent_slug, config)
         await session.commit()
-        return SeededOrg(org.id, slug, agent.id, "sdr", source.id)
+        return SeededOrg(org.id, slug, agent.id, agent_slug, source.id)
 
 
 def sdr_config(**changes: object) -> AgentConfig:
     raw = yaml.safe_load((CONTENT_DIR / "agents" / "fluxgate-sdr.yaml").read_text())
     raw.update(changes)
     return AgentConfig.model_validate(raw)
+
+
+def employee_config() -> AgentConfig:
+    return load_agent_config(CONTENT_DIR / "agents" / "fluxgate-employee.yaml")
+
+
+@pytest.fixture
+async def employee(migrated_db: None, tmp_path: Path) -> SeededOrg:
+    return await seed_org(
+        employee_config(),
+        tmp_path,
+        agent_slug="employee",
+        source_slug="handbook",
+        content_folder="handbook",
+    )
 
 
 @pytest.fixture

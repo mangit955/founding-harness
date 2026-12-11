@@ -10,13 +10,20 @@ from sqlalchemy import func, select
 
 from founding.apps.sdr.leads import Escalation, Lead
 from founding.core.db import get_sessionmaker
-from founding.harness.agents import AgentVersion
 from founding.harness.conversations import LIVE_SCOPE, Conversation, Turn
 from founding.harness.evals.cases import ASKS_FOR_FOLLOW_UP, dataset_path
-from founding.harness.evals.models import EvalResult, EvalRun
-from founding.harness.evals.runner import create_run, run_evaluation
+from founding.harness.evals.models import EvalResult
+from founding.harness.evals.runner import run_evaluation
 from tests.conftest import CONTENT_DIR, ChatClientFactory, SeededOrg, start_chat
-from tests.eval_env import PRICE_CASE, SCORED_CASE, eval_env, pricing_model, write_dataset
+from tests.eval_env import (
+    PRICE_CASE,
+    SCORED_CASE,
+    eval_env,
+    new_run,
+    pricing_model,
+    stored,
+    write_dataset,
+)
 from tests.fakes import (
     RecordingQueue,
     ScriptedModel,
@@ -63,32 +70,6 @@ SANDBOX_SCRIPT = {
     THANKS: Step(calls=[("save_lead", {})], reply=DONE),
     "I dispute my invoice": Step(calls=[("escalate_to_human", {"reason": "dispute"})], reply=DONE),
 }
-
-
-async def version_of(org: SeededOrg, number: int = 1) -> AgentVersion:
-    async with get_sessionmaker()() as session:
-        version = await session.scalar(
-            select(AgentVersion).where(
-                AgentVersion.agent_id == org.agent_id, AgentVersion.number == number
-            )
-        )
-        assert version is not None
-        return version
-
-
-async def new_run(org: SeededOrg) -> EvalRun:
-    async with get_sessionmaker()() as session:
-        run = await create_run(session, await version_of(org), "test")
-        await session.commit()
-        return run
-
-
-async def stored(run: EvalRun) -> dict[str, bool]:
-    async with get_sessionmaker()() as session:
-        rows = await session.execute(
-            select(EvalResult.case_id, EvalResult.passed).where(EvalResult.run_id == run.id)
-        )
-        return {case_id: passed for case_id, passed in rows}
 
 
 async def test_a_rerun_skips_cases_it_already_stored(fluxgate: SeededOrg, tmp_path: Path) -> None:
