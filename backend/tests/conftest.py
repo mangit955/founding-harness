@@ -14,7 +14,7 @@ from sqlalchemy.engine import make_url
 from founding.core.tracing import Tracer
 from founding.harness.catalog import Catalog
 from founding.harness.config import AgentConfig, load_agent_config
-from tests.fakes import FakeEmbedder, RecordingQueue, ScriptedModel
+from tests.fakes import FakeEmbedder, ModelSource, RecordingQueue
 from tests.staff_tokens import local_verifier
 
 BASE_URL = os.environ.get(
@@ -125,7 +125,7 @@ def chat_client(migrated_db: None) -> ChatClientFactory:
 
     @asynccontextmanager
     async def make(
-        model: ScriptedModel,
+        model: ModelSource,
         catalog: Catalog | None = None,
         jobs: RecordingQueue | None = None,
         tracer: Tracer | None = None,
