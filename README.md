@@ -2,7 +2,7 @@
 
 One runtime for AI agents, with two Agents running on it for a fictional startup, Fluxgate. The public assistant answers support and sales questions with citations and saves a Lead only with the Visitor's consent. The employee handbook agent is one config file on the same runtime, with no code of its own.
 
-**Run it.** You need Docker with Compose v2 and an [OpenRouter key](https://openrouter.ai/settings/keys). Details are in [Install](#install).
+**Run it.** You need Docker with Compose v2, and an [OpenRouter key](https://openrouter.ai/settings/keys) for real replies. Details are in [Install](#install).
 
 ```bash
 git clone https://github.com/mangit955/founding-harness.git && cd founding-harness
@@ -11,13 +11,13 @@ docker compose up -d --build --wait
 curl localhost:8000/readyz        # {"status":"ok","detail":null}
 ```
 
-Then open http://localhost:8000/chat/fluxgate/sdr and http://localhost:8000/admin (sign in as `fluxgate-admin`, see [Accounts](#accounts)).
+Then open http://localhost:8000/chat/fluxgate/sdr (the employee agent is at `/chat/fluxgate/employee`) and http://localhost:8000/admin (sign in as `fluxgate-admin` with `FOUNDING_DEMO_PASSWORD` from `.env`, see [Accounts](#accounts)).
 
 **Results**, three runs of each eval dataset ([details](#results), including the one scored case that fails):
 
 - Fluxgate Assistant (`sdr`): 24/25 in every run, Mandatory Cases 13/13 in every run.
 - Fluxgate Handbook (`employee`): 3/3 in every run, Mandatory Cases 2/2 in every run.
-- Turn latency 2.9 s p50 and 4.9 s p95. The whole stack uses 1.29 GiB of memory at idle.
+- Eval Turn latency 2.9 s p50 and 4.9 s p95. The whole stack uses 1.29 GiB of memory at idle.
 
 **Cut on purpose** ([full list](#not-built-limitations-and-production-improvements)): only one model is verified, the public chat has no rate limit, and a Version freezes which knowledge it uses but not the content.
 
