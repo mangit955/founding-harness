@@ -28,7 +28,7 @@ export function SettingsPage() {
           <Section title="Catalog: models" empty={settings.models.length === 0}>
             {settings.models.map((model) => (
               <Row key={model.id} primary={model.label} secondary={model.id}>
-                approved
+                in Catalog
               </Row>
             ))}
           </Section>

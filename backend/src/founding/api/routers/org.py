@@ -10,7 +10,7 @@ from founding.api.schemas import FromRow
 from founding.apps.sdr.leads import leads_for_conversation, list_escalations
 from founding.core.db import get_in_org
 from founding.core.identity import PERMISSIONS, Permission, PrincipalKind, get_org
-from founding.core.inference import PROVIDER_RETRIES
+from founding.core.integrations import integration_status
 from founding.core.knowledge.models import KnowledgeSource
 from founding.core.knowledge.service import (
     IngestStats,
@@ -248,30 +248,11 @@ async def get_org_settings(
 ) -> SettingsOut:
     settings = get_settings()
     catalog = runtime.catalog
-    key = settings.openrouter_api_key
     return SettingsOut(
         org=OrgOut.model_validate(await get_org(session, principal.org_id)),
         integrations=[
-            IntegrationOut(
-                name="OpenRouter inference",
-                configured=key is not None and bool(key.get_secret_value()),
-                detail=f"{settings.openrouter_base_url}, {PROVIDER_RETRIES} retries on 429/5xx",
-            ),
-            IntegrationOut(
-                name="Langfuse tracing",
-                configured=settings.tracing_configured,
-                detail=settings.langfuse_host,
-            ),
-            IntegrationOut(
-                name="Keycloak sign-in",
-                configured=True,
-                detail=settings.oidc_issuer,
-            ),
-            IntegrationOut(
-                name="Embeddings",
-                configured=True,
-                detail=f"{settings.embedding_model}, local",
-            ),
+            IntegrationOut(name=i.name, configured=i.configured, detail=i.detail)
+            for i in integration_status(settings)
         ],
         models=[ModelOut(id=m.id, label=m.label) for m in catalog.models.values()],
         tools=[

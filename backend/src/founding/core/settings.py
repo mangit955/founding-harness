@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -6,6 +7,13 @@ from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_VISITOR_SECRET = "dev-only-visitor-secret-change-me-0123456789"  # noqa: S105
+
+
+@dataclass(frozen=True)
+class Integration:
+    name: str
+    configured: bool
+    detail: str
 
 
 class Settings(BaseSettings):
@@ -61,6 +69,11 @@ class Settings(BaseSettings):
     )
     oidc_audience: str = "founding-api"
     oidc_web_client_id: str = "founding-web"
+
+    @property
+    def inference_configured(self) -> bool:
+        key = self.openrouter_api_key
+        return key is not None and bool(key.get_secret_value())
 
     @property
     def tracing_configured(self) -> bool:

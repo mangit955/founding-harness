@@ -2,12 +2,22 @@ import { request } from "./http";
 import type { Consent, ConsentChoice, ConsentStatus, Turn } from "./public";
 
 export type StaffKind = "admin" | "analyst" | "service";
+export type PrincipalKind = StaffKind | "visitor";
+export type Permission =
+  | "view"
+  | "edit_agents"
+  | "release_agents"
+  | "ingest_knowledge"
+  | "run_evals"
+  | "handle_escalations";
+
+export type Org = { id: string; slug: string; name: string };
 
 export type Me = {
   name: string;
   kind: StaffKind;
-  org: { id: string; slug: string; name: string };
-  permissions: string[];
+  org: Org;
+  permissions: Permission[];
 };
 
 export type AgentSummary = { id: string; slug: string; name: string; live_version: number | null };
@@ -26,12 +36,12 @@ export type KnowledgeSource = KnowledgeSourceSummary & {
 export type IngestStats = { added: number; updated: number; unchanged: number; removed: number };
 
 export type OrgSettings = {
-  org: { id: string; slug: string; name: string };
+  org: Org;
   integrations: { name: string; configured: boolean; detail: string }[];
   models: { id: string; label: string }[];
-  tools: { id: string; side_effect: boolean; allowed_principals: string[] }[];
+  tools: { id: string; side_effect: boolean; allowed_principals: PrincipalKind[] }[];
   skills: { id: string; required_tools: string[] }[];
-  roles: Record<string, string[]>;
+  roles: Partial<Record<StaffKind, Permission[]>>;
 };
 
 export type ConversationSummary = {

@@ -7,7 +7,7 @@ import { AgentPage } from "./Agent";
 import { NewAgentPage } from "./Studio";
 import { ConversationDetailPage, ConversationList } from "./Conversations";
 import { EscalationsPage } from "./Escalations";
-import { KnowledgeList, KnowledgeSourcePage } from "./Knowledge";
+import { KnowledgeList, KnowledgeSourcePage, KnowledgeSourceRows } from "./Knowledge";
 import { SettingsPage } from "./Settings";
 import { LeadDetailPage, LeadList } from "./Leads";
 import { type AdminSession, AdminSessionContext, useAdminSession } from "./session";
@@ -196,21 +196,7 @@ function Overview() {
               );
             })}
           </Section>
-          <Section title="Knowledge Sources" empty={sources.length === 0}>
-            {sources.map((source) => (
-              <Row
-                key={source.id}
-                primary={
-                  <Link className="text-indigo-700 underline" to={`knowledge/${source.id}`}>
-                    {source.name}
-                  </Link>
-                }
-                secondary={source.slug}
-              >
-                {source.document_count} documents
-              </Row>
-            ))}
-          </Section>
+          <KnowledgeSourceRows sources={sources} linkTo={(id) => `knowledge/${id}`} />
         </>
       )}
     </Loading>

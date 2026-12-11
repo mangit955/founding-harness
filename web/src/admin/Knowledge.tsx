@@ -1,45 +1,71 @@
 import { useCallback, useState } from "react";
 import { Link, useParams } from "react-router";
 
-import { type IngestStats, orgApi } from "../api/org";
+import { type IngestStats, type KnowledgeSourceSummary, orgApi } from "../api/org";
 import { useAdminSession } from "./session";
 import { ErrorLine, Loading, Row, Section, primary, useAction, useLoad } from "./ui";
+
+const MARKDOWN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
+const MAX_DOCUMENT_CHARS = 200_000;
+const MAX_DOCUMENTS = 200;
+
+export function KnowledgeSourceRows({ sources, linkTo }: { sources: KnowledgeSourceSummary[]; linkTo: (id: string) => string }) {
+  return (
+    <Section title="Knowledge Sources" empty={sources.length === 0}>
+      {sources.map((source) => (
+        <Row
+          key={source.id}
+          primary={<Link className="text-indigo-700 underline" to={linkTo(source.id)}>{source.name}</Link>}
+          secondary={source.slug}
+        >
+          {source.document_count} documents
+        </Row>
+      ))}
+    </Section>
+  );
+}
 
 export function KnowledgeList() {
   const { token } = useAdminSession();
   const { state } = useLoad(useCallback(() => orgApi.knowledgeSources(token), [token]));
-  return (
-    <Loading state={state}>
-      {(sources) => (
-        <Section title="Knowledge Sources" empty={sources.length === 0}>
-          {sources.map((source) => (
-            <Row
-              key={source.id}
-              primary={<Link className="text-indigo-700 underline" to={source.id}>{source.name}</Link>}
-              secondary={source.slug}
-            >
-              {source.document_count} documents
-            </Row>
-          ))}
-        </Section>
-      )}
-    </Loading>
-  );
+  return <Loading state={state}>{(sources) => <KnowledgeSourceRows sources={sources} linkTo={(id) => id} />}</Loading>;
 }
+
+type Upload = { path: string; content: string };
+
+function problems(uploads: Upload[]): string[] {
+  const found: string[] = [];
+  if (uploads.length > MAX_DOCUMENTS) found.push(`At most ${MAX_DOCUMENTS} files at once.`);
+  for (const upload of uploads) {
+    if (!MARKDOWN_NAME.test(upload.path)) {
+      found.push(`${upload.path}: use letters, digits, ".", "_" or "-" and end in lower-case ".md".`);
+    }
+    if (upload.content.length > MAX_DOCUMENT_CHARS) {
+      found.push(`${upload.path}: longer than ${MAX_DOCUMENT_CHARS.toLocaleString()} characters.`);
+    }
+  }
+  return found;
+}
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 export function KnowledgeSourcePage() {
   const { token, me } = useAdminSession();
   const { id = "" } = useParams();
   const { state, reload } = useLoad(useCallback(() => orgApi.knowledgeSource(token, id), [token, id]));
   const [files, setFiles] = useState<File[]>([]);
+  const [picker, setPicker] = useState(0);
   const [stats, setStats] = useState<IngestStats | null>(null);
   const { error, busy, run } = useAction(reload);
 
   const replace = () =>
     run(async () => {
-      const documents = await Promise.all(files.map(async (file) => ({ path: file.name, content: await file.text() })));
-      setStats(await orgApi.replaceDocuments(token, id, documents));
+      const uploads = await Promise.all(files.map(async (file) => ({ path: file.name, content: await file.text() })));
+      const found = problems(uploads);
+      if (found.length > 0) throw new Error(found.join(" "));
+      setStats(await orgApi.replaceDocuments(token, id, uploads));
       setFiles([]);
+      setPicker((n) => n + 1);
     });
 
   return (
@@ -63,17 +89,19 @@ export function KnowledgeSourcePage() {
               <div className="flex flex-col gap-3 px-4 py-3 text-sm">
                 <p className="text-slate-600">
                   Choose the complete set of markdown files. Files with the same name are re-embedded only when they
-                  changed; documents not in the set are removed. Agents that use this source see the change on their
-                  next search, including live Versions.
+                  changed; documents not in the set are removed. A Version freezes which sources an Agent uses, not
+                  their content, so live Versions answer from the new documents on their next search, without a new
+                  Evaluation Run.
                 </p>
                 <input
+                  key={picker}
                   type="file"
                   accept=".md"
                   multiple
                   onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
                 />
                 <button type="button" className={`${primary} self-start`} disabled={busy || files.length === 0} onClick={() => void replace()}>
-                  Replace with {files.length} files
+                  Replace with {plural(files.length, "file")}
                 </button>
                 {stats && (
                   <p role="status" className="text-slate-700">
