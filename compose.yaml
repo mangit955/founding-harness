@@ -42,6 +42,7 @@ services:
     ports: ["8080:8080"]
     volumes:
       - ./deploy/keycloak:/opt/keycloak/data/import:ro
+      - ./deploy/keycloak/themes/founding:/opt/keycloak/themes/founding:ro
     healthcheck:
       test:
         - CMD-SHELL
