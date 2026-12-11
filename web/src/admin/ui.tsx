@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { ApiError } from "../api/http";
+import { glassButton } from "../design/Glass";
 
 export type Loaded<T> =
   | { phase: "loading" }
@@ -32,10 +33,16 @@ export function useLoad<T>(load: () => Promise<T>): { state: Loaded<T>; reload: 
 }
 
 export function Loading<T>({ state, children }: { state: Loaded<T>; children: (data: T) => ReactNode }) {
-  if (state.phase === "loading") return <p className="text-sm text-slate-500">Loading…</p>;
+  if (state.phase === "loading") {
+    return (
+      <p className="text-sm text-ink-3 dark:text-fog">
+        <span className="shimmer">Loading…</span>
+      </p>
+    );
+  }
   if (state.phase === "failed") {
     return (
-      <p role="alert" className="text-sm text-red-700">
+      <p role="alert" className="text-sm text-alert dark:text-rose-text">
         {state.message}
       </p>
     );
@@ -43,41 +50,65 @@ export function Loading<T>({ state, children }: { state: Loaded<T>; children: (d
   return <>{children(state.data)}</>;
 }
 
+export function PageTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-3">
+      <h1 className="display flex-1 text-[26px] font-semibold">{children}</h1>
+      {aside}
+    </div>
+  );
+}
+
 export function Section({ title, empty, children }: { title: string; empty: boolean; children: ReactNode }) {
   return (
-    <section className="rounded-lg border border-slate-200 bg-white">
-      <h2 className="border-b border-slate-200 px-4 py-2 text-sm font-semibold">{title}</h2>
-      {empty ? <p className="px-4 py-3 text-sm text-slate-500">None yet.</p> : <ul>{children}</ul>}
+    <section className="rise">
+      <h2 className="mb-1.5 text-[15px] font-semibold tracking-[-0.01em]">{title}</h2>
+      {empty ? (
+        <p className="border-t border-line py-3 text-sm text-ink-3">None yet.</p>
+      ) : (
+        <ul className="border-t border-line">{children}</ul>
+      )}
     </section>
   );
 }
 
 export function Row({ primary, secondary, children }: { primary: ReactNode; secondary: string; children: ReactNode }) {
   return (
-    <li className="flex items-center justify-between gap-4 border-b border-slate-100 px-4 py-2 text-sm last:border-0">
+    <li className="flex min-h-[52px] items-center justify-between gap-4 border-b border-line-soft py-2.5 text-sm transition-colors last:border-0 hover:bg-paper">
       <span className="min-w-0">
         <span className="font-medium">{primary}</span>
-        <span className="ml-2 text-slate-500">{secondary}</span>
+        <span className="ml-2 text-ink-3">{secondary}</span>
       </span>
-      <span className="shrink-0 text-slate-600">{children}</span>
+      <span className="shrink-0 text-ink-2">{children}</span>
     </li>
   );
 }
 
 export function Field({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="grid grid-cols-3 gap-2 border-b border-slate-100 px-4 py-2 text-sm last:border-0">
-      <dt className="text-slate-500">{label}</dt>
-      <dd className="col-span-2 whitespace-pre-wrap">{value ?? <span className="text-slate-400">unknown</span>}</dd>
+    <div className="grid grid-cols-3 gap-2 border-b border-line-soft py-2.5 text-sm last:border-0">
+      <dt className="text-ink-3">{label}</dt>
+      <dd className="col-span-2 whitespace-pre-wrap">{value ?? <span className="text-ink-4">unknown</span>}</dd>
     </div>
   );
 }
 
 export function Centered({ children }: { children: ReactNode }) {
-  return <main className="mx-auto max-w-md px-4 py-24 text-center text-slate-700">{children}</main>;
+  return <main className="mx-auto max-w-md px-4 py-24 text-center text-ink-2">{children}</main>;
 }
 
 export const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : null);
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+export function ago(iso: string, now = Date.now()): string {
+  const elapsed = Math.max(0, now - new Date(iso).getTime());
+  if (elapsed < HOUR) return `${Math.max(1, Math.floor(elapsed / MINUTE))}m`;
+  if (elapsed < DAY) return `${Math.floor(elapsed / HOUR)}h`;
+  return `${Math.floor(elapsed / DAY)}d`;
+}
 
 export const label = (value: string | null) => (value ? value.replaceAll("_", " ") : null);
 
@@ -94,8 +125,10 @@ export function useAction(onDone: () => void) {
     try {
       await action();
       onDone();
+      return true;
     } catch (reason) {
       setError(failure(reason));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -106,13 +139,13 @@ export function useAction(onDone: () => void) {
 export function ErrorLine({ error }: { error: string | null }) {
   if (!error) return null;
   return (
-    <p role="alert" className="border-b border-red-100 bg-red-50 px-4 py-2 text-sm text-red-700">
+    <p role="alert" className="rise rounded-xl bg-alert/8 px-4 py-2.5 text-sm text-alert dark:bg-rose/12 dark:text-rose-text">
       {error}
     </p>
   );
 }
 
-const button = "rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50";
-export const primary = `${button} bg-indigo-600 text-white hover:bg-indigo-500`;
-export const secondary = `${button} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
-
+export const primary = `${glassButton} glass-ink`;
+export const secondary = glassButton;
+export const link =
+  "font-medium text-ink underline decoration-ink-4 underline-offset-4 transition-colors hover:decoration-ink dark:text-snow dark:decoration-fog-3 dark:hover:decoration-snow";

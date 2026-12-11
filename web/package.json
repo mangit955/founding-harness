@@ -10,6 +10,9 @@
     "check:comments": "node scripts/check-no-comments.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "@fontsource-variable/inter": "5.3.1",
+    "@fontsource-variable/inter-tight": "5.3.1",
     "oidc-client-ts": "3.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

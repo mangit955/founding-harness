@@ -1,1 +1,265 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/inter-tight";
+@import "@fontsource-variable/geist-mono";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Inter Tight Variable", "Inter Variable", ui-sans-serif, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --color-ink: #111113;
+  --color-ink-2: #55555c;
+  --color-ink-3: #8b8b92;
+  --color-ink-4: #b5b5bb;
+  --color-paper: #fbfbfa;
+  --color-canvas: #f2f2f0;
+  --color-line: #ededeb;
+  --color-line-soft: #f3f3f1;
+  --color-bubble: #efefec;
+  --color-cite: #2f80ed;
+  --color-alert: #d93d2b;
+  --color-ok: #1f8a4c;
+
+  --color-night: #000000;
+  --color-panel: #111111;
+  --color-raised: #1e1e1e;
+  --color-snow: #f5f5f5;
+  --color-mist: #d4d4d4;
+  --color-fog: #a3a3a3;
+  --color-fog-2: #737373;
+  --color-fog-3: #525252;
+  --color-t3: #346bf1;
+  --color-mint: #34d399;
+  --color-mint-text: #6ee7b7;
+  --color-rose: #fb414a;
+  --color-rose-text: #f87171;
+  --color-amber-dot: #fbbf24;
+
+  --ease-spring: cubic-bezier(0.32, 1.42, 0.48, 1);
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  font-optical-sizing: auto;
+}
+
+.display {
+  font-family: var(--font-display);
+  letter-spacing: -0.03em;
+}
+
+.tnum {
+  font-feature-settings: "tnum";
+}
+
+@layer components {
+  .glass {
+    position: relative;
+    isolation: isolate;
+    -webkit-backdrop-filter: blur(10px) saturate(1.6);
+    backdrop-filter: blur(10px) saturate(1.6);
+    background: rgb(255 255 255 / 0.34);
+    box-shadow:
+      inset 0 0 0 0.5px rgb(255 255 255 / 0.7),
+      0 0 0 0.5px rgb(0 0 0 / 0.09),
+      0 1px 1px rgb(0 0 0 / 0.04),
+      0 12px 32px -12px rgb(0 0 0 / 0.22);
+    transition:
+      transform 0.45s var(--ease-spring),
+      box-shadow 0.3s var(--ease-soft),
+      background-color 0.3s var(--ease-soft);
+  }
+
+  .glass::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: 2;
+    box-shadow:
+      inset 0 1.5px 1px -0.5px rgb(255 255 255 / 1),
+      inset 0 -1px 1px -0.5px rgb(255 255 255 / 0.75),
+      inset 1.5px 0 1px -1px rgb(255 255 255 / 0.6),
+      inset -1.5px 0 1px -1px rgb(255 255 255 / 0.6);
+  }
+
+  .glass-frost {
+    background: rgb(250 250 249 / 0.7);
+  }
+
+  .dark .glass {
+    background: rgb(17 17 17 / 0.42);
+    box-shadow:
+      inset 0 0 0 0.5px rgb(255 255 255 / 0.08),
+      0 0 0 0.5px rgb(0 0 0 / 0.6),
+      0 14px 36px -12px rgb(0 0 0 / 0.7);
+  }
+
+  .dark .glass::after {
+    box-shadow:
+      inset 0 1px 0.5px -0.2px rgb(255 255 255 / 0.34),
+      inset 0 -1px 0.5px -0.2px rgb(255 255 255 / 0.08),
+      inset 1px 0 0.5px -0.5px rgb(255 255 255 / 0.12),
+      inset -1px 0 0.5px -0.5px rgb(255 255 255 / 0.12);
+  }
+
+  .dark .glass-frost {
+    background: rgb(17 17 17 / 0.66);
+  }
+
+  .glass-ink {
+    background: var(--color-ink);
+    color: #fff;
+    box-shadow:
+      0 0 0 0.5px rgb(0 0 0 / 0.4),
+      0 1px 1px rgb(0 0 0 / 0.1),
+      0 10px 24px -10px rgb(0 0 0 / 0.45);
+  }
+
+  .glass-ink::after,
+  .dark .glass-t3::after {
+    box-shadow:
+      inset 0 1px 0.5px -0.2px rgb(255 255 255 / 0.45),
+      inset 0 -1px 0.5px -0.2px rgb(255 255 255 / 0.12);
+  }
+
+  .dark .glass-ink,
+  .dark .glass-t3 {
+    background: var(--color-t3);
+    color: #fff;
+    box-shadow:
+      0 0 0 0.5px rgb(0 0 0 / 0.6),
+      0 10px 28px -10px rgb(52 107 241 / 0.6);
+  }
+}
+
+.press:not(:disabled):hover {
+  transform: scale(1.035);
+}
+
+.press:not(:disabled):active {
+  transform: scale(0.965);
+  transition-duration: 0.12s;
+}
+
+.press:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.lens {
+  transition:
+    transform 0.55s var(--ease-spring),
+    width 0.55s var(--ease-spring);
+}
+
+.slide-x {
+  transition: transform 0.5s var(--ease-spring);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+.rise {
+  animation: rise 0.7s var(--ease-soft) both;
+  animation-delay: calc(var(--i, 0) * 70ms);
+}
+
+@keyframes word {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+
+.word {
+  animation: word 0.45s var(--ease-soft) both;
+  animation-delay: calc(var(--w, 0) * 28ms);
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -20% 0;
+  }
+}
+
+.shimmer {
+  background: linear-gradient(90deg, currentColor 40%, rgb(255 255 255 / 0.95) 50%, currentColor 60%) 0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer 1.8s linear infinite;
+}
+
+.dark .shimmer {
+  background-image: linear-gradient(90deg, currentColor 40%, rgb(255 255 255 / 0.9) 50%, currentColor 60%);
+}
+
+@keyframes grow {
+  from {
+    transform: scaleY(0.2);
+    opacity: 0;
+  }
+}
+
+.bar-grow {
+  transform-origin: bottom;
+  animation: grow 0.55s var(--ease-spring) both;
+  animation-delay: calc(var(--k, 0) * 22ms + 150ms);
+}
+
+@keyframes pop {
+  0% {
+    transform: scale(0.8);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.pop {
+  animation: pop 0.4s var(--ease-spring);
+}
+
+@keyframes raise {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.94);
+    filter: blur(6px);
+  }
+}
+
+.raise {
+  animation: raise 0.55s var(--ease-spring) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

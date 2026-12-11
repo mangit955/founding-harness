@@ -3,7 +3,7 @@ import { Link } from "react-router";
 
 import { type Escalation, orgApi } from "../api/org";
 import { useAdminSession } from "./session";
-import { Loading, Row, Section, failure, useLoad, when } from "./ui";
+import { failure, link, Loading, PageTitle, primary, Row, Section, useLoad, when } from "./ui";
 
 export function EscalationList({ escalations, onChange }: { escalations: Escalation[]; onChange: () => void }) {
   const { token, me } = useAdminSession();
@@ -23,7 +23,7 @@ export function EscalationList({ escalations, onChange }: { escalations: Escalat
   return (
     <Section title="Escalations" empty={escalations.length === 0}>
       {error && (
-        <li role="alert" className="px-4 py-2 text-sm text-red-700">
+        <li role="alert" className="px-4 py-2 text-sm text-alert">
           {error}
         </li>
       )}
@@ -33,15 +33,11 @@ export function EscalationList({ escalations, onChange }: { escalations: Escalat
           primary={escalation.reason}
           secondary={`${escalation.status} · ${when(escalation.created_at)}`}
         >
-          <Link className="mr-3 text-indigo-700 underline" to={`/admin/conversations/${escalation.conversation_id}`}>
+          <Link className={`${link} mr-3`} to={`/admin/conversations/${escalation.conversation_id}`}>
             conversation
           </Link>
           {escalation.status === "open" && canResolve ? (
-            <button
-              type="button"
-              onClick={() => void resolve(escalation.id)}
-              className="rounded-md bg-indigo-600 px-2 py-1 text-white"
-            >
+            <button type="button" onClick={() => void resolve(escalation.id)} className={`${primary} h-8 px-3 text-[12.5px]`}>
               Resolve
             </button>
           ) : (
@@ -56,5 +52,10 @@ export function EscalationList({ escalations, onChange }: { escalations: Escalat
 export function EscalationsPage() {
   const { token } = useAdminSession();
   const { state, reload } = useLoad(useCallback(() => orgApi.escalations(token), [token]));
-  return <Loading state={state}>{(escalations) => <EscalationList escalations={escalations} onChange={reload} />}</Loading>;
+  return (
+    <>
+      <PageTitle>Escalations</PageTitle>
+      <Loading state={state}>{(escalations) => <EscalationList escalations={escalations} onChange={reload} />}</Loading>
+    </>
+  );
 }

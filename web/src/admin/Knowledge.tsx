@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router";
 
 import { type DocumentUpload, type IngestStats, type KnowledgeSourceSummary, orgApi } from "../api/org";
 import { useAdminSession } from "./session";
-import { ErrorLine, Loading, Row, Section, primary, useAction, useLoad } from "./ui";
+import { ErrorLine, link, Loading, PageTitle, primary, Row, Section, useAction, useLoad } from "./ui";
 
 const MARKDOWN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
 const MAX_DOCUMENT_CHARS = 200_000;
@@ -15,7 +15,7 @@ export function KnowledgeSourceRows({ sources }: { sources: KnowledgeSourceSumma
       {sources.map((source) => (
         <Row
           key={source.id}
-          primary={<Link className="text-indigo-700 underline" to={`/admin/knowledge/${source.id}`}>{source.name}</Link>}
+          primary={<Link className={link} to={`/admin/knowledge/${source.id}`}>{source.name}</Link>}
           secondary={source.slug}
         >
           {source.document_count} documents
@@ -28,7 +28,12 @@ export function KnowledgeSourceRows({ sources }: { sources: KnowledgeSourceSumma
 export function KnowledgeList() {
   const { token } = useAdminSession();
   const { state } = useLoad(useCallback(() => orgApi.knowledgeSources(token), [token]));
-  return <Loading state={state}>{(sources) => <KnowledgeSourceRows sources={sources} />}</Loading>;
+  return (
+    <>
+      <PageTitle>Knowledge</PageTitle>
+      <Loading state={state}>{(sources) => <KnowledgeSourceRows sources={sources} />}</Loading>
+    </>
+  );
 }
 
 function nameProblems(files: File[]): string[] {
@@ -75,7 +80,7 @@ export function KnowledgeSourcePage() {
     <Loading state={state}>
       {(source) => (
         <div className="flex flex-col gap-6">
-          <Link to=".." relative="path" className="text-sm text-indigo-700 underline">
+          <Link to=".." relative="path" className="text-sm text-ink-3 hover:text-ink">
             ← Knowledge
           </Link>
           <Section title={`${source.name} (${source.slug})`} empty={source.documents.length === 0}>
@@ -86,11 +91,11 @@ export function KnowledgeSourcePage() {
             ))}
           </Section>
           {me.permissions.includes("ingest_knowledge") && (
-            <section className="rounded-lg border border-slate-200 bg-white">
-              <h2 className="border-b border-slate-200 px-4 py-2 text-sm font-semibold">Replace documents</h2>
+            <section className="rise">
+              <h2 className="mb-1.5 border-b border-line pb-2 text-[15px] font-semibold tracking-[-0.01em]">Replace documents</h2>
               <ErrorLine error={error} />
-              <div className="flex flex-col gap-3 px-4 py-3 text-sm">
-                <p className="text-slate-600">
+              <div className="flex flex-col gap-3 py-3 text-sm">
+                <p className="text-ink-2">
                   Choose the complete set of markdown files. Files with the same name are re-embedded only when they
                   changed; documents not in the set are removed. A Version freezes which sources an Agent uses, not
                   their content, so live Versions answer from the new documents on their next search, without a new
@@ -107,7 +112,7 @@ export function KnowledgeSourcePage() {
                   Replace with {plural(files.length, "file")}
                 </button>
                 {stats && (
-                  <p role="status" className="text-slate-700">
+                  <p role="status" className="text-ink-2">
                     {stats.added} added, {stats.updated} updated, {stats.unchanged} unchanged, {stats.removed} removed.
                   </p>
                 )}
