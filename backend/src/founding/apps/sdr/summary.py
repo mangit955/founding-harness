@@ -20,7 +20,7 @@ from founding.apps.sdr.leads import (
 )
 from founding.core.db import get_sessionmaker
 from founding.core.inference import build_model
-from founding.core.jobs import JobQueue, ProcrastinateQueue, retry_stalled_jobs
+from founding.core.jobs import JobQueue, ProcrastinateQueue
 from founding.core.telemetry import get_logger, redact
 from founding.harness.conversations import Conversation, conversation_config, list_messages
 
@@ -142,7 +142,6 @@ async def summarize_lead_job(org_id: str, lead_id: str) -> None:
 
 
 async def sweep_job(context: JobContext, timestamp: int) -> None:
-    await retry_stalled_jobs(context.app)
     async with get_sessionmaker()() as session:
         pending = await unsummarized_leads(session, SWEEP_QUIET_FOR, SWEEP_GIVE_UP_AFTER)
     queue = ProcrastinateQueue(context.app)

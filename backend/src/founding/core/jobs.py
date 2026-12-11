@@ -44,27 +44,28 @@ def build_job_app(blueprints: Mapping[str, Blueprint]) -> App:
     return app
 
 
-async def retry_stalled_jobs(app: App, stalled_after_s: float = STALLED_AFTER_SECONDS) -> int:
+async def retry_stalled_jobs(app: App, stalled_after_s: float = STALLED_AFTER_SECONDS) -> list[Job]:
     stalled = list(await app.job_manager.get_stalled_jobs(seconds_since_heartbeat=stalled_after_s))
+    given_up: list[Job] = []
     for job in stalled:
         if out_of_attempts(app, job):
             await app.job_manager.finish_job(job, status=Status.FAILED, delete_job=False)
-            log.error("stalled_job_failed", task=job.task_name, attempts=job.attempts + 1)
+            given_up.append(job)
         else:
             await app.job_manager.retry_job(job)
     if stalled:
-        log.warning("stalled_jobs_retried", count=len(stalled))
-    return len(stalled)
+        log.warning(
+            "stalled_jobs_found", retried=len(stalled) - len(given_up), failed=len(given_up)
+        )
+    return given_up
 
 
 def out_of_attempts(app: App, job: Job) -> bool:
     task = app.tasks.get(job.task_name)
     strategy = task.retry_strategy if task is not None else None
-    if strategy is None:
-        return True
     if not isinstance(strategy, RetryStrategy):
-        return False
-    return strategy.max_attempts is not None and job.attempts + 1 >= strategy.max_attempts
+        return True
+    return strategy.max_attempts is not None and job.attempts >= strategy.max_attempts
 
 
 async def a_worker_is_alive(
