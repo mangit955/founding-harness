@@ -6,14 +6,24 @@ on:
       repeat:
         description: Evaluation Runs, one after another
         default: "1"
-  push:
-    tags: ["v*"]
+  workflow_call:
+    secrets:
+      OPENROUTER_API_KEY:
+        required: true
+      LANGFUSE_PUBLIC_KEY:
+        required: false
+      LANGFUSE_SECRET_KEY:
+        required: false
 
 concurrency:
-  group: evals-${{ github.ref }}
+  group: evals-${{ github.ref }}-${{ github.event_name }}
 
 jobs:
-  sdr:
+  evals:
+    strategy:
+      fail-fast: false
+      matrix:
+        agent: [sdr, employee]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -44,12 +54,14 @@ jobs:
         run: test -n "$OPENROUTER_API_KEY"
       - run: uv run founding migrate
       - run: uv run founding seed
-      - name: Evaluate the live SDR Version
-        run: uv run founding eval fluxgate sdr --repeat "${{ inputs.repeat || '1' }}" | tee eval-output.txt
+      - name: Evaluate the live ${{ matrix.agent }} Version
+        run: |
+          set -o pipefail
+          uv run founding eval fluxgate ${{ matrix.agent }} --repeat "${{ inputs.repeat || '1' }}" | tee eval-output.txt
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: sdr-eval-report
+          name: ${{ matrix.agent }}-eval-report
           path: |
             backend/eval-output.txt
             backend/var/blobs/evals/
