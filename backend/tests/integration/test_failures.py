@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime, timedelta
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -22,8 +23,8 @@ from tests.chat_helpers import load_tool_calls, send
 from tests.conftest import ChatClientFactory, SeededOrg, sdr_config, seed_org, start_chat
 from tests.eval_env import PRICE_CASE, SCORED_CASE, eval_env, new_run, pricing_model
 from tests.eval_env import write_dataset as write_eval_dataset
-from tests.fakes import ScriptedModel, answer, call, tool_returns
-from tests.integration.test_chat import load_turn
+from tests.fakes import ScriptedModel, answer, call, grounded_model, tool_returns
+from tests.integration.test_chat import insert_running_turn, load_turn
 
 REPLY = {"message": "Hello!", "grounding": "not_applicable", "intent": "other"}
 RETRY_NOW = {"retry-after-ms": "1"}
@@ -205,3 +206,32 @@ async def store_first_case_and_die(org_id: UUID, run_id: UUID, worker_id: int) -
             {"worker": worker_id},
         )
         await session.commit()
+
+
+async def test_a_turn_cut_off_by_an_api_restart_seconds_ago_is_rerun_on_resend(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    timeout_s = sdr_config().policy.turn_timeout_s
+    model = grounded_model()
+    async with chat_client(model) as http:
+        headers, conversation_id = await start_chat(http, fluxgate)
+        just_past_its_deadline = datetime.now(UTC) - timedelta(seconds=timeout_s + 60)
+        turn_id = await insert_running_turn(conversation_id, "cut-off", just_past_its_deadline)
+        response = await send(http, headers, conversation_id, "How much is Growth?", "cut-off")
+
+    assert response.status_code == 200, response.text
+    assert (response.json()["status"], response.json()["turn_id"]) == ("completed", str(turn_id))
+    assert model.calls == 2
+
+
+async def test_a_turn_still_within_its_timeout_is_not_rerun(
+    chat_client: ChatClientFactory, fluxgate: SeededOrg
+) -> None:
+    timeout_s = sdr_config().policy.turn_timeout_s
+    async with chat_client(grounded_model()) as http:
+        headers, conversation_id = await start_chat(http, fluxgate)
+        within = datetime.now(UTC) - timedelta(seconds=timeout_s - 5)
+        await insert_running_turn(conversation_id, "busy", within)
+        response = await send(http, headers, conversation_id, "How much is Growth?", "busy")
+
+    assert response.status_code == 409
