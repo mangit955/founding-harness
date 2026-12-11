@@ -1,6 +1,7 @@
 {
   "realm": "founding",
   "displayName": "Founding Harness",
+  "loginTheme": "founding",
   "enabled": true,
   "sslRequired": "none",
   "bruteForceProtected": true,

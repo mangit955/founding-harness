@@ -106,3 +106,15 @@ def test_only_keycloak_admins_can_change_a_users_org() -> None:
 
 def test_password_guessing_is_throttled() -> None:
     assert REALM["bruteForceProtected"] is True
+
+
+def test_staff_sign_in_uses_the_founding_theme_that_compose_mounts() -> None:
+    theme = REALM["loginTheme"]
+    theme_dir = REPO_ROOT / "deploy/keycloak/themes" / theme / "login"
+    assert {"theme.properties", "template.ftl", "login.ftl"} <= {
+        p.name for p in theme_dir.iterdir()
+    }
+    keycloak = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())["services"]["keycloak"]
+    assert (
+        f"./deploy/keycloak/themes/{theme}:/opt/keycloak/themes/{theme}:ro" in keycloak["volumes"]
+    )
